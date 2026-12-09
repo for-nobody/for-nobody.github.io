@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>6. 添加媒体文件 | nobody-lab</title>
+<meta name="description" content="在 Qt 中显示图片，最常用的控件其实是 QLabel（没错，就是你用来显示文字的那个）。 但是，这里有一个关键点：不要直接写图片在硬盘上的绝对路径（比如 C:\User\Desktop\1.png），因为当你把 .exe 发给别人时，他的电脑上没有这个路径。 我们要学习使用 Qt 资源系统 (.qrc)。 步骤 1：…">
+<meta name="author" content="nobody-lab">
+<link rel="license" href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh">
+
+<link rel="canonical" href="https://lab.for-nobody.com/2026/02/03/qt-06-media-resources/">
+<meta property="og:url" content="https://lab.for-nobody.com/2026/02/03/qt-06-media-resources/">
+
+<meta property="og:title" content="6. 添加媒体文件 | nobody-lab">
+<meta property="og:description" content="在 Qt 中显示图片，最常用的控件其实是 QLabel（没错，就是你用来显示文字的那个）。 但是，这里有一个关键点：不要直接写图片在硬盘上的绝对路径（比如 C:\User\Desktop\1.png），因为当你把 .exe 发给别人时，他的电脑上没有这个路径。 我们要学习使用 Qt 资源系统 (.qrc)。 步骤 1：…">
+<meta property="og:type" content="article">
+<meta property="og:locale" content="zh_CN">
+
+<meta property="article:published_time" content="2026-02-03T11:14:00.000Z">
+
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="6. 添加媒体文件 | nobody-lab">
+<meta name="twitter:description" content="在 Qt 中显示图片，最常用的控件其实是 QLabel（没错，就是你用来显示文字的那个）。 但是，这里有一个关键点：不要直接写图片在硬盘上的绝对路径（比如 C:\User\Desktop\1.png），因为当你把 .exe 发给别人时，他的电脑上没有这个路径。 我们要学习使用 Qt 资源系统 (.qrc)。 步骤 1：…">
+
+
+    <link rel="icon" href="/rupture/assets/favicon.ico" type="image/x-icon" sizes="16x16 32x32 48x48">
+    <link rel="icon" href="/rupture/assets/favicon-16.png" type="image/png" sizes="16x16">
+    <link rel="icon" href="/rupture/assets/favicon-32.png" type="image/png" sizes="32x32">
+    <link rel="icon" href="/rupture/assets/favicon.svg" type="image/svg+xml" sizes="any">
+    <link rel="stylesheet" href="/core/base.css">
+    <script data-glass="/glass/" data-rupture="/rupture/">
+(() => {
+    const documentRoot = document.documentElement;
+    const assets = { ...document.currentScript.dataset };
+    const key = 'nobody-lab-ui';
+    const legacyKey = 'nobody-lab-version';
+    const fallback = 'rupture';
+    const legacy = new Set(['v2', 'v3', 'acid']);
+    const valid = theme => theme === 'glass' || theme === fallback;
+    const domReady = new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
+
+    function readPreference(migrate = false) {
+        try {
+            const current = localStorage.getItem(key);
+            if (valid(current)) return current;
+            if (migrate && legacy.has(localStorage.getItem(legacyKey))) savePreference(fallback);
+            return fallback;
+        } catch {
+            return fallback;
+        }
+    }
+
+    function savePreference(theme) {
+        try {
+            localStorage.setItem(key, theme);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    const requested = readPreference(true);
+    
+    const currentTheme = () => document.getElementById('theme-root')?.dataset.activeTheme ?? requested;
+    window.nobodyLabTheme = Object.freeze({
+        get: currentTheme,
+        set(theme) {
+            if (!valid(theme) || !savePreference(theme)) return false;
+            if (theme !== currentTheme()) location.reload();
+            return true;
+        }
+    });
+
+    function refreshIfPreferenceChanged() {
+        if (requested !== readPreference()) location.reload();
+    }
+    window.addEventListener('pageshow', event => {
+        if (event.persisted) refreshIfPreferenceChanged();
+    });
+    window.addEventListener('storage', event => {
+        if ([key, legacyKey, null].includes(event.key)) refreshIfPreferenceChanged();
+    });
+
+    documentRoot.setAttribute('data-theme-pending', '');
+    function reveal() {
+        documentRoot.removeAttribute('data-theme-pending');
+        const root = document.getElementById('theme-root');
+        if (root) root.inert = false;
+    }
+    domReady.then(() => {
+        const root = document.getElementById('theme-root');
+        if (root && documentRoot.hasAttribute('data-theme-pending')) root.inert = true;
+    });
+    const failOpen = setTimeout(reveal, 3000);
+
+    async function load(theme, seconds) {
+        const directory = new URL(assets[theme], location.href);
+        const sheets = [document.createElement('link')];
+        const paths = ['theme.css'];
+        sheets[0].dataset.themeStyle = theme;
+        
+        const ready = sheets.map((sheet, index) => {
+            sheet.rel = 'stylesheet';
+            sheet.href = new URL(paths[index], directory);
+            const loaded = new Promise((resolve, reject) => {
+                sheet.onload = resolve;
+                sheet.onerror = reject;
+            });
+            document.head.append(sheet);
+            return loaded;
+        });
+        let timer;
+        try {
+            const [module] = await Promise.race([
+                Promise.all([import(new URL('theme.js', directory).href), ...ready, domReady]),
+                new Promise((_, reject) => { timer = setTimeout(reject, seconds * 1000); })
+            ]);
+            return { module, sheets };
+        } catch {
+            if (theme !== fallback) sheets.forEach(sheet => sheet.remove());
+            return null;
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    function mountGlass(root) {
+        const template = document.getElementById('glass-template');
+        if (!(template instanceof HTMLTemplateElement)) return false;
+        const shell = template.content.cloneNode(true);
+        const prose = root.querySelector('[data-prose]');
+        const slot = shell.querySelector('[data-prose-slot]');
+        if (!shell.querySelector('main') || !shell.querySelector('nav') || !shell.querySelector('footer') ||
+            Boolean(prose) !== Boolean(slot)) return false;
+        if (prose) slot.append(prose);
+        root.replaceChildren(shell);
+        root.dataset.activeTheme = 'glass';
+        const icons = document.head.querySelectorAll('link[rel="icon"]');
+        const icon = document.createElement('link');
+        icon.rel = 'icon';
+        icon.href = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f46e5'/><text x='50%25' y='55%25' text-anchor='middle' dy='.1em' font-size='18' fill='white' font-family='sans-serif' font-weight='bold'>n</text></svg>";
+        document.head.append(icon);
+        icons.forEach(link => link.remove());
+        return true;
+    }
+
+    async function start() {
+        let loaded = await load(requested, requested === fallback ? 2.5 : 1.7);
+        await domReady;
+        const root = document.getElementById('theme-root');
+        if (!root) return;
+        if (requested === 'glass' && !(loaded && mountGlass(root))) {
+            loaded?.sheets.forEach(sheet => sheet.remove());
+            loaded = await load(fallback, 1.1);
+        }
+        loaded?.module.initialize(root);
+        if (location.hash) {
+            const id = location.hash.slice(1);
+            const target = root.querySelector(':target') ||
+                [...root.querySelectorAll('[id]')].find(element => encodeURIComponent(element.id) === id || element.id === id);
+            target?.scrollIntoView({ behavior: 'instant' });
+        }
+    }
+
+    start().finally(() => {
+        clearTimeout(failOpen);
+        reveal();
+    });
+})();
+</script>
+
+    <noscript><link rel="stylesheet" href="/rupture/theme.css"></noscript>
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+<body class="page-articles">
+
+<div id="theme-root" data-active-theme="rupture">
+    <div class="rupture-shell" data-rupture-page="post">
+    
+    <header class="rupture-header">
+        <a class="rupture-brand" href="/">nobody-lab</a>
+    </header>
+    <div class="rupture-chassis">
+        <nav class="rupture-navigation" aria-label="主导航">
+            
+                <a href="/">首页</a>
+            
+                <a href="/about/">关于我</a>
+            
+                <a href="/archives/" aria-current="location">文章</a>
+            
+                <a href="/projects/">项目</a>
+            
+        </nav>
+        <main class="rupture-post">
+    <article>
+        <header class="rupture-post-heading">
+            <a class="rupture-back" href="/archives/"><span aria-hidden="true">↖</span> 文章归档</a>
+            <h1>6. 添加媒体文件</h1>
+            <p class="post-meta"><time datetime="2026-02-03">2026-02-03</time></p>
+
+    <ul class="post-taxonomies" aria-label="分类">
+        
+            <li><a href="/categories/%E6%95%99%E7%A8%8B/">教程</a></li>
+        
+    </ul>
+
+    <ul class="post-taxonomies" aria-label="标签">
+        
+            <li><a href="/tags/Qt/">Qt</a></li>
+        
+    </ul>
+
+
+        </header>
+        
+        <div class="rupture-reading">
+            
+                <details class="rupture-contents" data-reading-outline>
+                    <summary>目录</summary>
+                    <nav aria-label="文章目录"><ol class="rupture-toc"><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#%E6%AD%A5%E9%AA%A4-1%EF%BC%9A%E5%88%9B%E5%BB%BA%E8%B5%84%E6%BA%90%E6%96%87%E4%BB%B6"><span class="rupture-toc-text">步骤 1：创建资源文件</span></a></li><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#%E6%AD%A5%E9%AA%A4-2%EF%BC%9A%E6%B7%BB%E5%8A%A0%E5%9B%BE%E7%89%87"><span class="rupture-toc-text">步骤 2：添加图片</span></a></li><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#%E6%AD%A5%E9%AA%A4-3%EF%BC%9A%E5%9C%A8%E4%BB%A3%E7%A0%81%E4%B8%AD%E6%98%BE%E7%A4%BA%E5%9B%BE%E7%89%87"><span class="rupture-toc-text">步骤 3：在代码中显示图片</span></a></li></ol></nav>
+                </details>
+            
+            <div class="post-content" data-prose-slot><div data-prose><p>在 Qt 中显示图片，最常用的控件其实是 <strong>QLabel</strong>（没错，就是你用来显示文字的那个）。<br>但是，这里有一个关键点：<strong>不要直接写图片在硬盘上的绝对路径</strong>（比如 <code>C:\User\Desktop\1.png</code>），因为当你把 <code>.exe</code> 发给别人时，他的电脑上没有这个路径。<br>我们要学习使用 <strong>Qt 资源系统 (.qrc)</strong>。</p>
+<h4 id="步骤-1：创建资源文件"><a href="#步骤-1：创建资源文件" class="headerlink" title="步骤 1：创建资源文件"></a>步骤 1：创建资源文件</h4><ol>
+<li>在左侧项目文件夹上右键 -&gt; <strong>添加新文件… (Add New…)</strong>。</li>
+<li>选择 <strong>Qt</strong> -&gt; <strong>Qt Resource File</strong>。</li>
+<li>取个名字，比如 <code>res</code>，完成后会生成一个 <code>res.qrc</code>。</li>
+</ol>
+<h4 id="步骤-2：添加图片"><a href="#步骤-2：添加图片" class="headerlink" title="步骤 2：添加图片"></a>步骤 2：添加图片</h4><ol>
+<li>在项目根目录下创建一个文件夹叫 <code>images</code>，把你的图片（比如 <code>logo.png</code>）放进去。</li>
+</ol>
+<ul>
+<li>如果这一步有问题：对于test项目文件夹右键，发现“添加新文件”为灰色，可以在菜单栏“文件”中选择“新建文件”（“Add New File”），之后按照本步骤2的剩余条列操作之后，在<code>CMakeLists.txt</code>里面的set函数添加<code>set(PROJECT_SOURCES res.qrc)</code>这一项，CMake会识别新建立的文件。</li>
+</ul>
+<ol start="2">
+<li>在 Qt Creator 里双击 <code>res.qrc</code>，点击下方的 <strong>添加 (Add)</strong> -&gt; <strong>添加前缀 (Add Prefix)</strong>，默认是 <code>/</code>。</li>
+<li>点击 <strong>添加 (Add)</strong> -&gt; <strong>添加文件 (Add Files)</strong>，选择你的图片。</li>
+<li><strong>保存所有文件</strong>（这很重要，CMake 才会识别）。</li>
+</ol>
+<h4 id="步骤-3：在代码中显示图片"><a href="#步骤-3：在代码中显示图片" class="headerlink" title="步骤 3：在代码中显示图片"></a>步骤 3：在代码中显示图片</h4><p>你可以直接在 UI 设计器里设置，也可以用代码：</p>
+<ul>
+<li><strong>方法 A：在 UI 设计器里设置（最快）</strong><ol>
+<li>双击 <code>test.ui</code>，选中一个 <strong>QLabel</strong>。</li>
+<li>在右侧属性栏找到 <strong>pixmap</strong> 属性。</li>
+<li>点击小箭头选择“选择资源”，选中你的图片。</li>
+<li>（可选）勾选 <strong>scaledContents</strong>，图片就会自动拉伸填满 Label。<br> 这里有一个非常实用的“坑”：如果你直接勾选 <code>scaledContents</code>，图片会像拉面一样被扯变形。<br> 如果你想让图片<strong>保持比例</strong>（比如正方形图片永远是正方形），代码应该这样写：</li>
+</ol>
+</li>
+</ul>
+<figure class="highlight c++"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 1. 加载图片</span></span><br><span class="line"><span class="function">QPixmap <span class="title">pix</span><span class="params">(<span class="string">&quot;:/images/logo.png&quot;</span>)</span></span>;</span><br><span class="line"></span><br><span class="line"><span class="comment">// 2. 缩放图片，保持比例 (Keep Aspect Ratio)</span></span><br><span class="line"><span class="comment">// Qt::KeepAspectRatio 保证图片不失真</span></span><br><span class="line"><span class="comment">// Qt::SmoothTransformation 让缩放后的图片没有锯齿</span></span><br><span class="line">QPixmap scaledPix = pix.<span class="built_in">scaled</span>(ui-&gt;label-&gt;<span class="built_in">size</span>(), </span><br><span class="line">                               Qt::KeepAspectRatio, </span><br><span class="line">                               Qt::SmoothTransformation);</span><br><span class="line"></span><br><span class="line"><span class="comment">// 3. 显示</span></span><br><span class="line">ui-&gt;label-&gt;<span class="built_in">setPixmap</span>(scaledPix);</span><br></pre></td></tr></table></figure>
+<ul>
+<li><strong>方法 B：在代码中设置</strong></li>
+</ul>
+<figure class="highlight c++"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 在构造函数里</span></span><br><span class="line"><span class="function">QPixmap <span class="title">pix</span><span class="params">(<span class="string">&quot;:/images/logo.png&quot;</span>)</span></span>; <span class="comment">// 注意前缀是冒号</span></span><br><span class="line">ui-&gt;label-&gt;<span class="built_in">setPixmap</span>(pix);</span><br><span class="line">ui-&gt;label-&gt;<span class="built_in">setScaledContents</span>(<span class="literal">true</span>); <span class="comment">// 让图片随 Label 大小缩放</span></span><br></pre></td></tr></table></figure>
+</div></div>
+        </div>
+    </article>
+</main>
+
+    </div>
+    <div data-reading-progress aria-hidden="true"></div>
+    <footer class="rupture-footer">
+        <span>&copy; 2026 nobody-lab</span>
+        
+        <a target="_blank" rel="noopener" href="https://github.com/for-nobody">GitHub</a>
+    </footer>
+</div>
+
+</div>
+<template id="glass-template">
+    
+<nav class="glass-navigation" data-region-nav="quiet" data-optic="compound" data-optic-id="primary-navigation"
+    data-optic-material="tinted-frosted" data-optic-work="bevel groove laminate" data-navigation-etch aria-label="主导航">
+    <span class="optic-base" data-optic-view aria-hidden="true"></span>
+    
+        <a href="/" data-optic="lens" data-optic-id="nav-home" data-optic-material="clear"
+            data-optic-work="bevel" data-optic-motion=".68" data-optical-entry="origin">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">首页</span>
+        </a>
+    
+        <a href="/about/" data-optic="prism" data-optic-id="nav-about" data-optic-material="flint"
+            data-optic-work="facet bevel" data-optic-motion=".68" data-optical-entry="observatory">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">关于我</span>
+        </a>
+    
+        <a href="/archives/" data-optic="slab" data-optic-id="nav-archive" data-optic-material="tinted-frosted"
+            data-optic-work="bevel laminate" data-optic-motion=".68" data-optical-entry="archive" aria-current="location">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">文章</span>
+        </a>
+    
+        <a href="/projects/" data-optic="polyhedral" data-optic-id="nav-projects" data-optic-material="dichroic"
+            data-optic-work="facet coat" data-optic-motion=".68" data-optical-entry="exhibition">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">项目</span>
+        </a>
+    
+</nav>
+
+<div data-reading-progress aria-hidden="true"></div>
+
+    <div class="optic-reading-ring" data-optic="ring" data-optic-id="reading-ring" data-optic-progress
+        role="progressbar" aria-label="阅读进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <span data-optic-view aria-hidden="true"></span>
+    </div>
+
+
+    <div class="region-field" data-region-field="quiet" data-background aria-hidden="true">
+        <canvas></canvas>
+    </div>
+
+
+<main class="scene-shell reading-main" data-scene="quiet">
+    <article class="reading-article">
+        <header class="scene-heading reading-heading" data-scene-anchor="reading-slab">
+            <a class="glass-action back-link" href="/archives/" data-optic="prism" data-optical-entry="archive">
+                <span class="optic-stone" data-optic-view aria-hidden="true"></span><span class="optic-caption">文章归档</span>
+            </a>
+            <h1>6. 添加媒体文件</h1>
+            <p class="post-meta"><time datetime="2026-02-03">2026-02-03</time></p>
+
+    <ul class="post-taxonomies" aria-label="分类">
+        
+            <li><a href="/categories/%E6%95%99%E7%A8%8B/">教程</a></li>
+        
+    </ul>
+
+    <ul class="post-taxonomies" aria-label="标签">
+        
+            <li><a href="/tags/Qt/">Qt</a></li>
+        
+    </ul>
+
+
+        </header>
+        
+        <div class="reading-space">
+            
+                <details class="reading-contents" data-reading-outline>
+                    <summary data-optic="slab" data-optic-material="opal">
+                        <span class="optic-stone" data-optic-view aria-hidden="true"></span><span class="optic-caption">目录</span>
+                    </summary>
+                    <nav aria-label="文章目录"><ol class="reading-toc"><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#%E6%AD%A5%E9%AA%A4-1%EF%BC%9A%E5%88%9B%E5%BB%BA%E8%B5%84%E6%BA%90%E6%96%87%E4%BB%B6"><span class="reading-toc-text">步骤 1：创建资源文件</span></a></li><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#%E6%AD%A5%E9%AA%A4-2%EF%BC%9A%E6%B7%BB%E5%8A%A0%E5%9B%BE%E7%89%87"><span class="reading-toc-text">步骤 2：添加图片</span></a></li><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#%E6%AD%A5%E9%AA%A4-3%EF%BC%9A%E5%9C%A8%E4%BB%A3%E7%A0%81%E4%B8%AD%E6%98%BE%E7%A4%BA%E5%9B%BE%E7%89%87"><span class="reading-toc-text">步骤 3：在代码中显示图片</span></a></li></ol></nav>
+                </details>
+            
+            <div class="post-content reading-slab" data-prose-slot></div>
+        </div>
+    </article>
+</main>
+
+
+<footer class="glass-footer">
+    <p class="footer-copy">&copy; 2026 nobody-lab</p>
+    
+        <a class="glass-action" target="_blank" rel="noopener" href="https://github.com/for-nobody" data-optic="sphere" data-optic-id="footer-github">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span><span class="optic-caption">GitHub</span>
+        </a>
+    
+</footer>
+
+</template>
+
+
+</body>
+</html>

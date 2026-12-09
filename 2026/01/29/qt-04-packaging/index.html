@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>4. 项目的打包与发布 | nobody-lab</title>
+<meta name="description" content="本世界需要使用到以下工具： windeployqt Enigma Virtual Box 前言 既然多窗口也搞定了，你一定想知道怎么把这个程序发给别人玩。如果你直接把 build 文件夹里的 .exe 发给朋友，他双击会报错：“找不到 Qt6Core.dll”。 这是因为 Qt 程序运行需要一堆“库文件（DLL）”。 …">
+<meta name="author" content="nobody-lab">
+<link rel="license" href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh">
+
+<link rel="canonical" href="https://lab.for-nobody.com/2026/01/29/qt-04-packaging/">
+<meta property="og:url" content="https://lab.for-nobody.com/2026/01/29/qt-04-packaging/">
+
+<meta property="og:title" content="4. 项目的打包与发布 | nobody-lab">
+<meta property="og:description" content="本世界需要使用到以下工具： windeployqt Enigma Virtual Box 前言 既然多窗口也搞定了，你一定想知道怎么把这个程序发给别人玩。如果你直接把 build 文件夹里的 .exe 发给朋友，他双击会报错：“找不到 Qt6Core.dll”。 这是因为 Qt 程序运行需要一堆“库文件（DLL）”。 …">
+<meta property="og:type" content="article">
+<meta property="og:locale" content="zh_CN">
+
+<meta property="article:published_time" content="2026-01-29T14:17:00.000Z">
+
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="4. 项目的打包与发布 | nobody-lab">
+<meta name="twitter:description" content="本世界需要使用到以下工具： windeployqt Enigma Virtual Box 前言 既然多窗口也搞定了，你一定想知道怎么把这个程序发给别人玩。如果你直接把 build 文件夹里的 .exe 发给朋友，他双击会报错：“找不到 Qt6Core.dll”。 这是因为 Qt 程序运行需要一堆“库文件（DLL）”。 …">
+
+
+    <link rel="icon" href="/rupture/assets/favicon.ico" type="image/x-icon" sizes="16x16 32x32 48x48">
+    <link rel="icon" href="/rupture/assets/favicon-16.png" type="image/png" sizes="16x16">
+    <link rel="icon" href="/rupture/assets/favicon-32.png" type="image/png" sizes="32x32">
+    <link rel="icon" href="/rupture/assets/favicon.svg" type="image/svg+xml" sizes="any">
+    <link rel="stylesheet" href="/core/base.css">
+    <script data-glass="/glass/" data-rupture="/rupture/">
+(() => {
+    const documentRoot = document.documentElement;
+    const assets = { ...document.currentScript.dataset };
+    const key = 'nobody-lab-ui';
+    const legacyKey = 'nobody-lab-version';
+    const fallback = 'rupture';
+    const legacy = new Set(['v2', 'v3', 'acid']);
+    const valid = theme => theme === 'glass' || theme === fallback;
+    const domReady = new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
+
+    function readPreference(migrate = false) {
+        try {
+            const current = localStorage.getItem(key);
+            if (valid(current)) return current;
+            if (migrate && legacy.has(localStorage.getItem(legacyKey))) savePreference(fallback);
+            return fallback;
+        } catch {
+            return fallback;
+        }
+    }
+
+    function savePreference(theme) {
+        try {
+            localStorage.setItem(key, theme);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    const requested = readPreference(true);
+    
+    const currentTheme = () => document.getElementById('theme-root')?.dataset.activeTheme ?? requested;
+    window.nobodyLabTheme = Object.freeze({
+        get: currentTheme,
+        set(theme) {
+            if (!valid(theme) || !savePreference(theme)) return false;
+            if (theme !== currentTheme()) location.reload();
+            return true;
+        }
+    });
+
+    function refreshIfPreferenceChanged() {
+        if (requested !== readPreference()) location.reload();
+    }
+    window.addEventListener('pageshow', event => {
+        if (event.persisted) refreshIfPreferenceChanged();
+    });
+    window.addEventListener('storage', event => {
+        if ([key, legacyKey, null].includes(event.key)) refreshIfPreferenceChanged();
+    });
+
+    documentRoot.setAttribute('data-theme-pending', '');
+    function reveal() {
+        documentRoot.removeAttribute('data-theme-pending');
+        const root = document.getElementById('theme-root');
+        if (root) root.inert = false;
+    }
+    domReady.then(() => {
+        const root = document.getElementById('theme-root');
+        if (root && documentRoot.hasAttribute('data-theme-pending')) root.inert = true;
+    });
+    const failOpen = setTimeout(reveal, 3000);
+
+    async function load(theme, seconds) {
+        const directory = new URL(assets[theme], location.href);
+        const sheets = [document.createElement('link')];
+        const paths = ['theme.css'];
+        sheets[0].dataset.themeStyle = theme;
+        
+        const ready = sheets.map((sheet, index) => {
+            sheet.rel = 'stylesheet';
+            sheet.href = new URL(paths[index], directory);
+            const loaded = new Promise((resolve, reject) => {
+                sheet.onload = resolve;
+                sheet.onerror = reject;
+            });
+            document.head.append(sheet);
+            return loaded;
+        });
+        let timer;
+        try {
+            const [module] = await Promise.race([
+                Promise.all([import(new URL('theme.js', directory).href), ...ready, domReady]),
+                new Promise((_, reject) => { timer = setTimeout(reject, seconds * 1000); })
+            ]);
+            return { module, sheets };
+        } catch {
+            if (theme !== fallback) sheets.forEach(sheet => sheet.remove());
+            return null;
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    function mountGlass(root) {
+        const template = document.getElementById('glass-template');
+        if (!(template instanceof HTMLTemplateElement)) return false;
+        const shell = template.content.cloneNode(true);
+        const prose = root.querySelector('[data-prose]');
+        const slot = shell.querySelector('[data-prose-slot]');
+        if (!shell.querySelector('main') || !shell.querySelector('nav') || !shell.querySelector('footer') ||
+            Boolean(prose) !== Boolean(slot)) return false;
+        if (prose) slot.append(prose);
+        root.replaceChildren(shell);
+        root.dataset.activeTheme = 'glass';
+        const icons = document.head.querySelectorAll('link[rel="icon"]');
+        const icon = document.createElement('link');
+        icon.rel = 'icon';
+        icon.href = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f46e5'/><text x='50%25' y='55%25' text-anchor='middle' dy='.1em' font-size='18' fill='white' font-family='sans-serif' font-weight='bold'>n</text></svg>";
+        document.head.append(icon);
+        icons.forEach(link => link.remove());
+        return true;
+    }
+
+    async function start() {
+        let loaded = await load(requested, requested === fallback ? 2.5 : 1.7);
+        await domReady;
+        const root = document.getElementById('theme-root');
+        if (!root) return;
+        if (requested === 'glass' && !(loaded && mountGlass(root))) {
+            loaded?.sheets.forEach(sheet => sheet.remove());
+            loaded = await load(fallback, 1.1);
+        }
+        loaded?.module.initialize(root);
+        if (location.hash) {
+            const id = location.hash.slice(1);
+            const target = root.querySelector(':target') ||
+                [...root.querySelectorAll('[id]')].find(element => encodeURIComponent(element.id) === id || element.id === id);
+            target?.scrollIntoView({ behavior: 'instant' });
+        }
+    }
+
+    start().finally(() => {
+        clearTimeout(failOpen);
+        reveal();
+    });
+})();
+</script>
+
+    <noscript><link rel="stylesheet" href="/rupture/theme.css"></noscript>
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+<body class="page-articles">
+
+<div id="theme-root" data-active-theme="rupture">
+    <div class="rupture-shell" data-rupture-page="post">
+    
+    <header class="rupture-header">
+        <a class="rupture-brand" href="/">nobody-lab</a>
+    </header>
+    <div class="rupture-chassis">
+        <nav class="rupture-navigation" aria-label="主导航">
+            
+                <a href="/">首页</a>
+            
+                <a href="/about/">关于我</a>
+            
+                <a href="/archives/" aria-current="location">文章</a>
+            
+                <a href="/projects/">项目</a>
+            
+        </nav>
+        <main class="rupture-post">
+    <article>
+        <header class="rupture-post-heading">
+            <a class="rupture-back" href="/archives/"><span aria-hidden="true">↖</span> 文章归档</a>
+            <h1>4. 项目的打包与发布</h1>
+            <p class="post-meta"><time datetime="2026-01-29">2026-01-29</time></p>
+
+    <ul class="post-taxonomies" aria-label="分类">
+        
+            <li><a href="/categories/%E6%95%99%E7%A8%8B/">教程</a></li>
+        
+    </ul>
+
+    <ul class="post-taxonomies" aria-label="标签">
+        
+            <li><a href="/tags/Qt/">Qt</a></li>
+        
+    </ul>
+
+
+        </header>
+        
+        <div class="rupture-reading">
+            
+                <details class="rupture-contents" data-reading-outline>
+                    <summary>目录</summary>
+                    <nav aria-label="文章目录"><ol class="rupture-toc"><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#%E5%89%8D%E8%A8%80"><span class="rupture-toc-text">前言</span></a></li><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#%E5%AE%98%E6%96%B9%E6%89%93%E5%8C%85%E7%A5%9E%E5%99%A8%EF%BC%9Awindeployqt"><span class="rupture-toc-text">官方打包神器：windeployqt</span></a></li><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#%E5%A6%82%E4%BD%95%E5%AE%9E%E7%8E%B0%E5%8D%95%E6%96%87%E4%BB%B6%E7%9A%84%E6%89%93%E5%8C%85-%E9%9D%99%E6%80%81%E6%89%93%E5%8C%85"><span class="rupture-toc-text">如何实现单文件的打包-静态打包</span></a></li></ol></nav>
+                </details>
+            
+            <div class="post-content" data-prose-slot><div data-prose><p>本世界需要使用到以下工具：</p>
+<ul>
+<li><code>windeployqt</code></li>
+<li><code>Enigma Virtual Box</code></li>
+</ul>
+<h4 id="前言"><a href="#前言" class="headerlink" title="前言"></a>前言</h4><p>既然多窗口也搞定了，你一定想知道怎么把这个程序发给别人玩。如果你直接把 <code>build</code> 文件夹里的 <code>.exe</code> 发给朋友，他双击会报错：<strong>“找不到 Qt6Core.dll”</strong>。<br>这是因为 Qt 程序运行需要一堆“库文件（DLL）”。</p>
+<h4 id="官方打包神器：windeployqt"><a href="#官方打包神器：windeployqt" class="headerlink" title="官方打包神器：windeployqt"></a>官方打包神器：windeployqt</h4><ol>
+<li><strong>找到你的编译器文件夹：</strong> 在你的 Qt 安装目录下（例如 <code>C:\Qt\6.x\mingw_64\bin</code>）。</li>
+<li><strong>打开命令提示符 (CMD)：</strong></li>
+<li><strong>输入命令：</strong> <figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">windeployqt C:\你的项目路径\test.exe</span><br></pre></td></tr></table></figure></li>
+<li><strong>奇迹发生：</strong> 这个工具会自动把所有需要的 <code>.dll</code> 文件统统拷贝到你的 <code>.exe</code> 旁边。</li>
+</ol>
+<h4 id="如何实现单文件的打包-静态打包"><a href="#如何实现单文件的打包-静态打包" class="headerlink" title="如何实现单文件的打包-静态打包"></a>如何实现单文件的打包-静态打包</h4><p>把一大堆 <code>.dll</code> 塞进一个 <code>.exe</code> 叫作“静态打包”。<br>默认情况下，Qt 是动态链接的（即 <code>.exe</code> 依赖外部 <code>.dll</code>）。要变成一个独立的 <code>.exe</code>，通常有两种方法：</p>
+<h5 id="方法-A：静态编译（硬核但彻底）"><a href="#方法-A：静态编译（硬核但彻底）" class="headerlink" title="方法 A：静态编译（硬核但彻底）"></a>方法 A：静态编译（硬核但彻底）</h5><p>你需要自己下载 Qt 源码，用编译器重新编译一遍整个 Qt 框架，并在配置时指定 <code>-static</code> 参数。</p>
+<ul>
+<li><strong>优点：</strong> 官方原生支持，性能最好。</li>
+<li><strong>缺点：</strong> 极其耗时（编译一次可能要几小时），且对开源版有更严格的 GPL 协议限制。</li>
+</ul>
+<h5 id="方法-B：使用-Enigma-Virtual-Box（简单快捷，推荐初学者）"><a href="#方法-B：使用-Enigma-Virtual-Box（简单快捷，推荐初学者）" class="headerlink" title="方法 B：使用 Enigma Virtual Box（简单快捷，推荐初学者）"></a>方法 B：使用 Enigma Virtual Box（简单快捷，推荐初学者）</h5><p>这是一种“伪静态”打包。它的原理是将你的 <code>.exe</code> 和所有 <code>.dll</code> 包装在一个虚拟的文件箱里。</p>
+<ol>
+<li>先用我之前教你的 <code>windeployqt</code> 命令，把所有 <code>.dll</code> 补齐到一个文件夹里。</li>
+<li>下载并安装免费的 <strong>Enigma Virtual Box</strong>。</li>
+<li><strong>Enter Input File Name:</strong> 选择你的 <code>test.exe</code>。</li>
+<li><strong>Enter Output File Name:</strong> 选择你想要生成的单文件路径。</li>
+<li><strong>Files Tree:</strong> 把文件夹里剩下的所有 <code>.dll</code> 和文件夹拖进去。</li>
+<li>点击 <strong>Process</strong>。</li>
+</ol>
+<ul>
+<li><strong>结果：</strong> 你会得到一个体积较大（因为它包含了所有库）但可以直接单文件运行的 <code>.exe</code>。</li>
+</ul>
+<p>欢迎来到本世界的尽头，如果感觉不是那么累的话，我们就继续向下一个世界出发吧；如果感觉有些累了，也请<strong>不要吝啬</strong>于休息的时间( ⓛ ω ⓛ *)</p>
+</div></div>
+        </div>
+    </article>
+</main>
+
+    </div>
+    <div data-reading-progress aria-hidden="true"></div>
+    <footer class="rupture-footer">
+        <span>&copy; 2026 nobody-lab</span>
+        
+        <a target="_blank" rel="noopener" href="https://github.com/for-nobody">GitHub</a>
+    </footer>
+</div>
+
+</div>
+<template id="glass-template">
+    
+<nav class="glass-navigation" data-region-nav="quiet" data-optic="compound" data-optic-id="primary-navigation"
+    data-optic-material="tinted-frosted" data-optic-work="bevel groove laminate" data-navigation-etch aria-label="主导航">
+    <span class="optic-base" data-optic-view aria-hidden="true"></span>
+    
+        <a href="/" data-optic="lens" data-optic-id="nav-home" data-optic-material="clear"
+            data-optic-work="bevel" data-optic-motion=".68" data-optical-entry="origin">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">首页</span>
+        </a>
+    
+        <a href="/about/" data-optic="prism" data-optic-id="nav-about" data-optic-material="flint"
+            data-optic-work="facet bevel" data-optic-motion=".68" data-optical-entry="observatory">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">关于我</span>
+        </a>
+    
+        <a href="/archives/" data-optic="slab" data-optic-id="nav-archive" data-optic-material="tinted-frosted"
+            data-optic-work="bevel laminate" data-optic-motion=".68" data-optical-entry="archive" aria-current="location">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">文章</span>
+        </a>
+    
+        <a href="/projects/" data-optic="polyhedral" data-optic-id="nav-projects" data-optic-material="dichroic"
+            data-optic-work="facet coat" data-optic-motion=".68" data-optical-entry="exhibition">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">项目</span>
+        </a>
+    
+</nav>
+
+<div data-reading-progress aria-hidden="true"></div>
+
+    <div class="optic-reading-ring" data-optic="ring" data-optic-id="reading-ring" data-optic-progress
+        role="progressbar" aria-label="阅读进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <span data-optic-view aria-hidden="true"></span>
+    </div>
+
+
+    <div class="region-field" data-region-field="quiet" data-background aria-hidden="true">
+        <canvas></canvas>
+    </div>
+
+
+<main class="scene-shell reading-main" data-scene="quiet">
+    <article class="reading-article">
+        <header class="scene-heading reading-heading" data-scene-anchor="reading-slab">
+            <a class="glass-action back-link" href="/archives/" data-optic="prism" data-optical-entry="archive">
+                <span class="optic-stone" data-optic-view aria-hidden="true"></span><span class="optic-caption">文章归档</span>
+            </a>
+            <h1>4. 项目的打包与发布</h1>
+            <p class="post-meta"><time datetime="2026-01-29">2026-01-29</time></p>
+
+    <ul class="post-taxonomies" aria-label="分类">
+        
+            <li><a href="/categories/%E6%95%99%E7%A8%8B/">教程</a></li>
+        
+    </ul>
+
+    <ul class="post-taxonomies" aria-label="标签">
+        
+            <li><a href="/tags/Qt/">Qt</a></li>
+        
+    </ul>
+
+
+        </header>
+        
+        <div class="reading-space">
+            
+                <details class="reading-contents" data-reading-outline>
+                    <summary data-optic="slab" data-optic-material="opal">
+                        <span class="optic-stone" data-optic-view aria-hidden="true"></span><span class="optic-caption">目录</span>
+                    </summary>
+                    <nav aria-label="文章目录"><ol class="reading-toc"><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#%E5%89%8D%E8%A8%80"><span class="reading-toc-text">前言</span></a></li><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#%E5%AE%98%E6%96%B9%E6%89%93%E5%8C%85%E7%A5%9E%E5%99%A8%EF%BC%9Awindeployqt"><span class="reading-toc-text">官方打包神器：windeployqt</span></a></li><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#%E5%A6%82%E4%BD%95%E5%AE%9E%E7%8E%B0%E5%8D%95%E6%96%87%E4%BB%B6%E7%9A%84%E6%89%93%E5%8C%85-%E9%9D%99%E6%80%81%E6%89%93%E5%8C%85"><span class="reading-toc-text">如何实现单文件的打包-静态打包</span></a></li></ol></nav>
+                </details>
+            
+            <div class="post-content reading-slab" data-prose-slot></div>
+        </div>
+    </article>
+</main>
+
+
+<footer class="glass-footer">
+    <p class="footer-copy">&copy; 2026 nobody-lab</p>
+    
+        <a class="glass-action" target="_blank" rel="noopener" href="https://github.com/for-nobody" data-optic="sphere" data-optic-id="footer-github">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span><span class="optic-caption">GitHub</span>
+        </a>
+    
+</footer>
+
+</template>
+
+
+</body>
+</html>

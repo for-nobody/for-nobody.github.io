@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3. 建造第二个窗口 | nobody-lab</title>
+<meta name="description" content="在 Qt 中实现多窗口，最正规的方法是：再创建一个 UI 类。 步骤 1：创建第二个窗口类 在左侧项目文件夹上右键 -&gt; 添加新文件… (Add New…)。 tips: 右键后对应选项为灰色： 在 CMake 项目中，Qt Creator 有时会因为 CMake 尚未完成扫描 或 构建目录配置问题，导致它无法确定新文…">
+<meta name="author" content="nobody-lab">
+<link rel="license" href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh">
+
+<link rel="canonical" href="https://lab.for-nobody.com/2026/01/29/qt-03-second-window/">
+<meta property="og:url" content="https://lab.for-nobody.com/2026/01/29/qt-03-second-window/">
+
+<meta property="og:title" content="3. 建造第二个窗口 | nobody-lab">
+<meta property="og:description" content="在 Qt 中实现多窗口，最正规的方法是：再创建一个 UI 类。 步骤 1：创建第二个窗口类 在左侧项目文件夹上右键 -&gt; 添加新文件… (Add New…)。 tips: 右键后对应选项为灰色： 在 CMake 项目中，Qt Creator 有时会因为 CMake 尚未完成扫描 或 构建目录配置问题，导致它无法确定新文…">
+<meta property="og:type" content="article">
+<meta property="og:locale" content="zh_CN">
+
+<meta property="article:published_time" content="2026-01-28T20:33:00.000Z">
+
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="3. 建造第二个窗口 | nobody-lab">
+<meta name="twitter:description" content="在 Qt 中实现多窗口，最正规的方法是：再创建一个 UI 类。 步骤 1：创建第二个窗口类 在左侧项目文件夹上右键 -&gt; 添加新文件… (Add New…)。 tips: 右键后对应选项为灰色： 在 CMake 项目中，Qt Creator 有时会因为 CMake 尚未完成扫描 或 构建目录配置问题，导致它无法确定新文…">
+
+
+    <link rel="icon" href="/rupture/assets/favicon.ico" type="image/x-icon" sizes="16x16 32x32 48x48">
+    <link rel="icon" href="/rupture/assets/favicon-16.png" type="image/png" sizes="16x16">
+    <link rel="icon" href="/rupture/assets/favicon-32.png" type="image/png" sizes="32x32">
+    <link rel="icon" href="/rupture/assets/favicon.svg" type="image/svg+xml" sizes="any">
+    <link rel="stylesheet" href="/core/base.css">
+    <script data-glass="/glass/" data-rupture="/rupture/">
+(() => {
+    const documentRoot = document.documentElement;
+    const assets = { ...document.currentScript.dataset };
+    const key = 'nobody-lab-ui';
+    const legacyKey = 'nobody-lab-version';
+    const fallback = 'rupture';
+    const legacy = new Set(['v2', 'v3', 'acid']);
+    const valid = theme => theme === 'glass' || theme === fallback;
+    const domReady = new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
+
+    function readPreference(migrate = false) {
+        try {
+            const current = localStorage.getItem(key);
+            if (valid(current)) return current;
+            if (migrate && legacy.has(localStorage.getItem(legacyKey))) savePreference(fallback);
+            return fallback;
+        } catch {
+            return fallback;
+        }
+    }
+
+    function savePreference(theme) {
+        try {
+            localStorage.setItem(key, theme);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    const requested = readPreference(true);
+    
+    const currentTheme = () => document.getElementById('theme-root')?.dataset.activeTheme ?? requested;
+    window.nobodyLabTheme = Object.freeze({
+        get: currentTheme,
+        set(theme) {
+            if (!valid(theme) || !savePreference(theme)) return false;
+            if (theme !== currentTheme()) location.reload();
+            return true;
+        }
+    });
+
+    function refreshIfPreferenceChanged() {
+        if (requested !== readPreference()) location.reload();
+    }
+    window.addEventListener('pageshow', event => {
+        if (event.persisted) refreshIfPreferenceChanged();
+    });
+    window.addEventListener('storage', event => {
+        if ([key, legacyKey, null].includes(event.key)) refreshIfPreferenceChanged();
+    });
+
+    documentRoot.setAttribute('data-theme-pending', '');
+    function reveal() {
+        documentRoot.removeAttribute('data-theme-pending');
+        const root = document.getElementById('theme-root');
+        if (root) root.inert = false;
+    }
+    domReady.then(() => {
+        const root = document.getElementById('theme-root');
+        if (root && documentRoot.hasAttribute('data-theme-pending')) root.inert = true;
+    });
+    const failOpen = setTimeout(reveal, 3000);
+
+    async function load(theme, seconds) {
+        const directory = new URL(assets[theme], location.href);
+        const sheets = [document.createElement('link')];
+        const paths = ['theme.css'];
+        sheets[0].dataset.themeStyle = theme;
+        
+        const ready = sheets.map((sheet, index) => {
+            sheet.rel = 'stylesheet';
+            sheet.href = new URL(paths[index], directory);
+            const loaded = new Promise((resolve, reject) => {
+                sheet.onload = resolve;
+                sheet.onerror = reject;
+            });
+            document.head.append(sheet);
+            return loaded;
+        });
+        let timer;
+        try {
+            const [module] = await Promise.race([
+                Promise.all([import(new URL('theme.js', directory).href), ...ready, domReady]),
+                new Promise((_, reject) => { timer = setTimeout(reject, seconds * 1000); })
+            ]);
+            return { module, sheets };
+        } catch {
+            if (theme !== fallback) sheets.forEach(sheet => sheet.remove());
+            return null;
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    function mountGlass(root) {
+        const template = document.getElementById('glass-template');
+        if (!(template instanceof HTMLTemplateElement)) return false;
+        const shell = template.content.cloneNode(true);
+        const prose = root.querySelector('[data-prose]');
+        const slot = shell.querySelector('[data-prose-slot]');
+        if (!shell.querySelector('main') || !shell.querySelector('nav') || !shell.querySelector('footer') ||
+            Boolean(prose) !== Boolean(slot)) return false;
+        if (prose) slot.append(prose);
+        root.replaceChildren(shell);
+        root.dataset.activeTheme = 'glass';
+        const icons = document.head.querySelectorAll('link[rel="icon"]');
+        const icon = document.createElement('link');
+        icon.rel = 'icon';
+        icon.href = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f46e5'/><text x='50%25' y='55%25' text-anchor='middle' dy='.1em' font-size='18' fill='white' font-family='sans-serif' font-weight='bold'>n</text></svg>";
+        document.head.append(icon);
+        icons.forEach(link => link.remove());
+        return true;
+    }
+
+    async function start() {
+        let loaded = await load(requested, requested === fallback ? 2.5 : 1.7);
+        await domReady;
+        const root = document.getElementById('theme-root');
+        if (!root) return;
+        if (requested === 'glass' && !(loaded && mountGlass(root))) {
+            loaded?.sheets.forEach(sheet => sheet.remove());
+            loaded = await load(fallback, 1.1);
+        }
+        loaded?.module.initialize(root);
+        if (location.hash) {
+            const id = location.hash.slice(1);
+            const target = root.querySelector(':target') ||
+                [...root.querySelectorAll('[id]')].find(element => encodeURIComponent(element.id) === id || element.id === id);
+            target?.scrollIntoView({ behavior: 'instant' });
+        }
+    }
+
+    start().finally(() => {
+        clearTimeout(failOpen);
+        reveal();
+    });
+})();
+</script>
+
+    <noscript><link rel="stylesheet" href="/rupture/theme.css"></noscript>
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+<body class="page-articles">
+
+<div id="theme-root" data-active-theme="rupture">
+    <div class="rupture-shell" data-rupture-page="post">
+    
+    <header class="rupture-header">
+        <a class="rupture-brand" href="/">nobody-lab</a>
+    </header>
+    <div class="rupture-chassis">
+        <nav class="rupture-navigation" aria-label="主导航">
+            
+                <a href="/">首页</a>
+            
+                <a href="/about/">关于我</a>
+            
+                <a href="/archives/" aria-current="location">文章</a>
+            
+                <a href="/projects/">项目</a>
+            
+        </nav>
+        <main class="rupture-post">
+    <article>
+        <header class="rupture-post-heading">
+            <a class="rupture-back" href="/archives/"><span aria-hidden="true">↖</span> 文章归档</a>
+            <h1>3. 建造第二个窗口</h1>
+            <p class="post-meta"><time datetime="2026-01-29">2026-01-29</time></p>
+
+    <ul class="post-taxonomies" aria-label="分类">
+        
+            <li><a href="/categories/%E6%95%99%E7%A8%8B/">教程</a></li>
+        
+    </ul>
+
+    <ul class="post-taxonomies" aria-label="标签">
+        
+            <li><a href="/tags/Qt/">Qt</a></li>
+        
+    </ul>
+
+
+        </header>
+        
+        <div class="rupture-reading">
+            
+                <details class="rupture-contents" data-reading-outline>
+                    <summary>目录</summary>
+                    <nav aria-label="文章目录"><ol class="rupture-toc"><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#%E6%AD%A5%E9%AA%A4-1%EF%BC%9A%E5%88%9B%E5%BB%BA%E7%AC%AC%E4%BA%8C%E4%B8%AA%E7%AA%97%E5%8F%A3%E7%B1%BB"><span class="rupture-toc-text">步骤 1：创建第二个窗口类</span></a></li><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#%E6%AD%A5%E9%AA%A4-2%EF%BC%9A%E8%AE%BE%E8%AE%A1%E7%AC%AC%E4%BA%8C%E4%B8%AA%E7%AA%97%E5%8F%A3"><span class="rupture-toc-text">步骤 2：设计第二个窗口</span></a></li><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#%E6%AD%A5%E9%AA%A4-3%EF%BC%9A%E5%9C%A8%E4%B8%BB%E7%AA%97%E5%8F%A3%E4%B8%AD%E5%BC%B9%E5%87%BA%E6%96%B0%E7%AA%97%E5%8F%A3"><span class="rupture-toc-text">步骤 3：在主窗口中弹出新窗口</span></a></li><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#%E8%A1%A5%E5%85%85%EF%BC%9A"><span class="rupture-toc-text">补充：</span></a></li></ol></nav>
+                </details>
+            
+            <div class="post-content" data-prose-slot><div data-prose><p>在 Qt 中实现多窗口，最正规的方法是：<strong>再创建一个 UI 类。</strong></p>
+<h4 id="步骤-1：创建第二个窗口类"><a href="#步骤-1：创建第二个窗口类" class="headerlink" title="步骤 1：创建第二个窗口类"></a>步骤 1：创建第二个窗口类</h4><ol>
+<li>在左侧项目文件夹上<strong>右键</strong> -&gt; <strong>添加新文件… (Add New…)</strong>。<blockquote>
+<p>tips:<br>右键后对应选项为灰色：<br> 在 CMake 项目中，Qt Creator 有时会因为 <strong>CMake 尚未完成扫描</strong> 或 <strong>构建目录配置问题</strong>，导致它无法确定新文件应该归属于哪个“目标（Target）”。<br> <strong>qmake 时代：</strong> 只要添加文件，<code>.pro</code> 文件会自动更新，它是“全自动”的。<br> <strong>CMake 时代：</strong> 它是“半自动”的。虽然 Qt Creator 尝试帮你自动添加，但如果它没识别到你的项目结构，就会禁用右键菜单。<br> 解决方案：<br> 方案一：在菜单栏“文件”-&gt;“New File”，然后根据本步骤一下面的步骤继续操作，文件创建完成后，在项目文件<code>CMakeLists.txt</code>中寻找<code>set</code>函数，并将其补充为：</p>
+</blockquote>
+</li>
+</ol>
+<figure class="highlight txt"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line">set(PROJECT_SOURCES</span><br><span class="line">        main.cpp</span><br><span class="line">        test.cpp</span><br><span class="line">        test.h</span><br><span class="line">        test.ui</span><br><span class="line">        secondwindow.cpp</span><br><span class="line">        secondwindow.h</span><br><span class="line">        secondwindow.ui</span><br><span class="line">)</span><br></pre></td></tr></table></figure>
+<blockquote>
+<pre><code>这段代码的作用是：
+</code></pre>
+</blockquote>
+<pre><code>	1. **告知编译器：** 有这两个新文件（`.cpp` 和 `.h`）需要编译。
+	2. **告知 UI 工具：** 有这个 `.ui` 文件需要转换成 C++ 代码。
+	如果你不手动添加，编译器根本不知道 `secondwindow.cpp` 的存在，自然会报“找不到类定义”或者“未定义的引用”之类的错误。
+	方案二：使用 GLOB（通配符）
+	你可以让 CMake 自动搜索文件夹下所有的 `.cpp` 和 `.h`：
+</code></pre>
+<figure class="highlight cmake"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">file</span>(GLOB_RECURSE PROJECT_SOURCES </span><br><span class="line">    <span class="string">&quot;*.cpp&quot;</span> </span><br><span class="line">    <span class="string">&quot;*.h&quot;</span> </span><br><span class="line">    <span class="string">&quot;*.ui&quot;</span></span><br><span class="line">)</span><br></pre></td></tr></table></figure>
+<blockquote>
+<pre><code>_注意：虽然方便，但**大型项目**不推荐这样做，因为新增文件时 CMake 可能不会立即察觉。_
+方案三：执行“清除”并“重新运行 CMake”
+</code></pre>
+</blockquote>
+<pre><code>	如果右键菜单是灰色的，尝试：
+	点击菜单栏 **“构建” (Build)** -&gt; **“执行 CMake” (Run CMake)**。
+	这会强制刷新项目结构，通常右键菜单就会恢复正常。
+</code></pre>
+<blockquote>
+<p>注意：方案二与方案三未实践、或是实践不成功。</p>
+<ol start="2">
+<li>选择 <strong>Qt</strong> -&gt; <strong>Qt 设计师界面类 (Qt Designer Form Class)</strong>。</li>
+<li>模板选择 <strong>Widget</strong> 或 <strong>Dialog</strong>（选 Widget 即可）。</li>
+<li>类名改为 <code>SecondWindow</code>。</li>
+<li>点击“完成”，你会发现项目里多了 <code>secondwindow.h</code>、<code>secondwindow.cpp</code> 和 <code>secondwindow.ui</code>。</li>
+</ol>
+</blockquote>
+<h4 id="步骤-2：设计第二个窗口"><a href="#步骤-2：设计第二个窗口" class="headerlink" title="步骤 2：设计第二个窗口"></a>步骤 2：设计第二个窗口</h4><p>双击 <code>secondwindow.ui</code>，在里面放一个 Label，写上“这是第二个窗口！”。</p>
+<h4 id="步骤-3：在主窗口中弹出新窗口"><a href="#步骤-3：在主窗口中弹出新窗口" class="headerlink" title="步骤 3：在主窗口中弹出新窗口"></a>步骤 3：在主窗口中弹出新窗口</h4><p>回到你的第一个窗口 <code>test.h</code> 和 <code>test.cpp</code>。<br><strong>在 <code>test.h</code> 中：</strong> 你需要引入头文件并声明这个新窗口的指针。</p>
+<figure class="highlight c++"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&quot;secondwindow.h&quot;</span> <span class="comment">// 1. 包含头文件</span></span></span><br><span class="line"></span><br><span class="line"><span class="comment">// ... 其他代码 ...</span></span><br><span class="line"></span><br><span class="line"><span class="keyword">private</span>:</span><br><span class="line">    Ui::test *ui;</span><br><span class="line">    SecondWindow *s_window; <span class="comment">// 2. 定义一个新窗口的指针</span></span><br></pre></td></tr></table></figure>
+<p><strong>在 <code>test.cpp</code> 的构造函数中：</strong></p>
+<figure class="highlight c++"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">test::<span class="built_in">test</span>(QWidget *parent) : <span class="built_in">QWidget</span>(parent), <span class="built_in">ui</span>(<span class="keyword">new</span> Ui::test) &#123;</span><br><span class="line">    ui-&gt;<span class="built_in">setupUi</span>(<span class="keyword">this</span>);</span><br><span class="line">    s_window = <span class="keyword">new</span> <span class="built_in">SecondWindow</span>(); <span class="comment">// 3. 实例化新窗口</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p><strong>在之前的按钮点击事件中：</strong> 我们将之前的“打招呼”逻辑改为“打开新窗口”：</p>
+<figure class="highlight c++"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">void</span> <span class="title">test::on_btn_test_clicked</span><span class="params">()</span> </span>&#123;</span><br><span class="line">    s_window-&gt;<span class="built_in">show</span>(); <span class="comment">// 4. 显示新窗口</span></span><br><span class="line">    <span class="comment">// this-&gt;hide();  // (可选) 如果你想隐藏当前的主窗口，可以加上这一行</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<h4 id="补充："><a href="#补充：" class="headerlink" title="补充："></a>补充：</h4><ul>
+<li>两种弹出方式的区别<br>在 Qt 里弹出窗口有两种“性格”，你需要根据场景选择：</li>
+</ul>
+<ol>
+<li><strong>非模态 (Non-modal):</strong> 就像上面代码里的 <code>show()</code>。<ul>
+<li><strong>效果：</strong> 新窗口打开了，但你依然可以点击旧窗口。它们是平等的。</li>
+</ul>
+</li>
+<li><strong>模态 (Modal):</strong> 通常配合 <code>QDialog</code> 使用，调用 <code>exec()</code>。<ul>
+<li><strong>效果：</strong> 新窗口不关，你就点不动旧窗口（就像报错弹窗或者文件保存弹窗）。</li>
+</ul>
+</li>
+</ol>
+<p>欢迎来到本世界的尽头，感到累了吗，那就休息一下吧<del>(￣▽￣)</del>*</p>
+</div></div>
+        </div>
+    </article>
+</main>
+
+    </div>
+    <div data-reading-progress aria-hidden="true"></div>
+    <footer class="rupture-footer">
+        <span>&copy; 2026 nobody-lab</span>
+        
+        <a target="_blank" rel="noopener" href="https://github.com/for-nobody">GitHub</a>
+    </footer>
+</div>
+
+</div>
+<template id="glass-template">
+    
+<nav class="glass-navigation" data-region-nav="quiet" data-optic="compound" data-optic-id="primary-navigation"
+    data-optic-material="tinted-frosted" data-optic-work="bevel groove laminate" data-navigation-etch aria-label="主导航">
+    <span class="optic-base" data-optic-view aria-hidden="true"></span>
+    
+        <a href="/" data-optic="lens" data-optic-id="nav-home" data-optic-material="clear"
+            data-optic-work="bevel" data-optic-motion=".68" data-optical-entry="origin">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">首页</span>
+        </a>
+    
+        <a href="/about/" data-optic="prism" data-optic-id="nav-about" data-optic-material="flint"
+            data-optic-work="facet bevel" data-optic-motion=".68" data-optical-entry="observatory">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">关于我</span>
+        </a>
+    
+        <a href="/archives/" data-optic="slab" data-optic-id="nav-archive" data-optic-material="tinted-frosted"
+            data-optic-work="bevel laminate" data-optic-motion=".68" data-optical-entry="archive" aria-current="location">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">文章</span>
+        </a>
+    
+        <a href="/projects/" data-optic="polyhedral" data-optic-id="nav-projects" data-optic-material="dichroic"
+            data-optic-work="facet coat" data-optic-motion=".68" data-optical-entry="exhibition">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">项目</span>
+        </a>
+    
+</nav>
+
+<div data-reading-progress aria-hidden="true"></div>
+
+    <div class="optic-reading-ring" data-optic="ring" data-optic-id="reading-ring" data-optic-progress
+        role="progressbar" aria-label="阅读进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <span data-optic-view aria-hidden="true"></span>
+    </div>
+
+
+    <div class="region-field" data-region-field="quiet" data-background aria-hidden="true">
+        <canvas></canvas>
+    </div>
+
+
+<main class="scene-shell reading-main" data-scene="quiet">
+    <article class="reading-article">
+        <header class="scene-heading reading-heading" data-scene-anchor="reading-slab">
+            <a class="glass-action back-link" href="/archives/" data-optic="prism" data-optical-entry="archive">
+                <span class="optic-stone" data-optic-view aria-hidden="true"></span><span class="optic-caption">文章归档</span>
+            </a>
+            <h1>3. 建造第二个窗口</h1>
+            <p class="post-meta"><time datetime="2026-01-29">2026-01-29</time></p>
+
+    <ul class="post-taxonomies" aria-label="分类">
+        
+            <li><a href="/categories/%E6%95%99%E7%A8%8B/">教程</a></li>
+        
+    </ul>
+
+    <ul class="post-taxonomies" aria-label="标签">
+        
+            <li><a href="/tags/Qt/">Qt</a></li>
+        
+    </ul>
+
+
+        </header>
+        
+        <div class="reading-space">
+            
+                <details class="reading-contents" data-reading-outline>
+                    <summary data-optic="slab" data-optic-material="opal">
+                        <span class="optic-stone" data-optic-view aria-hidden="true"></span><span class="optic-caption">目录</span>
+                    </summary>
+                    <nav aria-label="文章目录"><ol class="reading-toc"><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#%E6%AD%A5%E9%AA%A4-1%EF%BC%9A%E5%88%9B%E5%BB%BA%E7%AC%AC%E4%BA%8C%E4%B8%AA%E7%AA%97%E5%8F%A3%E7%B1%BB"><span class="reading-toc-text">步骤 1：创建第二个窗口类</span></a></li><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#%E6%AD%A5%E9%AA%A4-2%EF%BC%9A%E8%AE%BE%E8%AE%A1%E7%AC%AC%E4%BA%8C%E4%B8%AA%E7%AA%97%E5%8F%A3"><span class="reading-toc-text">步骤 2：设计第二个窗口</span></a></li><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#%E6%AD%A5%E9%AA%A4-3%EF%BC%9A%E5%9C%A8%E4%B8%BB%E7%AA%97%E5%8F%A3%E4%B8%AD%E5%BC%B9%E5%87%BA%E6%96%B0%E7%AA%97%E5%8F%A3"><span class="reading-toc-text">步骤 3：在主窗口中弹出新窗口</span></a></li><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#%E8%A1%A5%E5%85%85%EF%BC%9A"><span class="reading-toc-text">补充：</span></a></li></ol></nav>
+                </details>
+            
+            <div class="post-content reading-slab" data-prose-slot></div>
+        </div>
+    </article>
+</main>
+
+
+<footer class="glass-footer">
+    <p class="footer-copy">&copy; 2026 nobody-lab</p>
+    
+        <a class="glass-action" target="_blank" rel="noopener" href="https://github.com/for-nobody" data-optic="sphere" data-optic-id="footer-github">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span><span class="optic-caption">GitHub</span>
+        </a>
+    
+</footer>
+
+</template>
+
+
+</body>
+</html>

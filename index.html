@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>nobody-lab</title>
+<meta name="description" content="nobody-lab 的个人博客——在确定性之外，寻找未被命名的可能。">
+<meta name="author" content="nobody-lab">
+<link rel="license" href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh">
+
+<link rel="canonical" href="https://lab.for-nobody.com/">
+<meta property="og:url" content="https://lab.for-nobody.com/">
+
+<meta property="og:title" content="nobody-lab">
+<meta property="og:description" content="nobody-lab 的个人博客——在确定性之外，寻找未被命名的可能。">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="zh_CN">
+
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="nobody-lab">
+<meta name="twitter:description" content="nobody-lab 的个人博客——在确定性之外，寻找未被命名的可能。">
+
+
+    <link rel="icon" href="/rupture/assets/favicon.ico" type="image/x-icon" sizes="16x16 32x32 48x48">
+    <link rel="icon" href="/rupture/assets/favicon-16.png" type="image/png" sizes="16x16">
+    <link rel="icon" href="/rupture/assets/favicon-32.png" type="image/png" sizes="32x32">
+    <link rel="icon" href="/rupture/assets/favicon.svg" type="image/svg+xml" sizes="any">
+    <link rel="stylesheet" href="/core/base.css">
+    <script data-glass="/glass/" data-rupture="/rupture/">
+(() => {
+    const documentRoot = document.documentElement;
+    const assets = { ...document.currentScript.dataset };
+    const key = 'nobody-lab-ui';
+    const legacyKey = 'nobody-lab-version';
+    const fallback = 'rupture';
+    const legacy = new Set(['v2', 'v3', 'acid']);
+    const valid = theme => theme === 'glass' || theme === fallback;
+    const domReady = new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
+
+    function readPreference(migrate = false) {
+        try {
+            const current = localStorage.getItem(key);
+            if (valid(current)) return current;
+            if (migrate && legacy.has(localStorage.getItem(legacyKey))) savePreference(fallback);
+            return fallback;
+        } catch {
+            return fallback;
+        }
+    }
+
+    function savePreference(theme) {
+        try {
+            localStorage.setItem(key, theme);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    const requested = readPreference(true);
+    
+    if (requested === 'glass') {
+        const portrait = document.createElement('link');
+        portrait.rel = 'preload';
+        portrait.as = 'image';
+        portrait.type = 'image/webp';
+        portrait.fetchPriority = 'high';
+        portrait.href = matchMedia('(max-width: 680px)').matches
+            ? '/glass/assets/david-optical-smooth-bust-small.webp'
+            : '/glass/assets/david-optical-smooth-bust.webp';
+        document.head.append(portrait);
+    }
+    
+    const currentTheme = () => document.getElementById('theme-root')?.dataset.activeTheme ?? requested;
+    window.nobodyLabTheme = Object.freeze({
+        get: currentTheme,
+        set(theme) {
+            if (!valid(theme) || !savePreference(theme)) return false;
+            if (theme !== currentTheme()) location.reload();
+            return true;
+        }
+    });
+
+    function refreshIfPreferenceChanged() {
+        if (requested !== readPreference()) location.reload();
+    }
+    window.addEventListener('pageshow', event => {
+        if (event.persisted) refreshIfPreferenceChanged();
+    });
+    window.addEventListener('storage', event => {
+        if ([key, legacyKey, null].includes(event.key)) refreshIfPreferenceChanged();
+    });
+
+    documentRoot.setAttribute('data-theme-pending', '');
+    function reveal() {
+        documentRoot.removeAttribute('data-theme-pending');
+        const root = document.getElementById('theme-root');
+        if (root) root.inert = false;
+    }
+    domReady.then(() => {
+        const root = document.getElementById('theme-root');
+        if (root && documentRoot.hasAttribute('data-theme-pending')) root.inert = true;
+    });
+    const failOpen = setTimeout(reveal, 3000);
+
+    async function load(theme, seconds) {
+        const directory = new URL(assets[theme], location.href);
+        const sheets = [document.createElement('link')];
+        const paths = ['theme.css'];
+        sheets[0].dataset.themeStyle = theme;
+        
+        if (theme === 'glass') {
+            sheets.push(document.createElement('link'));
+            paths.push('environment/home.css');
+        }
+        
+        const ready = sheets.map((sheet, index) => {
+            sheet.rel = 'stylesheet';
+            sheet.href = new URL(paths[index], directory);
+            const loaded = new Promise((resolve, reject) => {
+                sheet.onload = resolve;
+                sheet.onerror = reject;
+            });
+            document.head.append(sheet);
+            return loaded;
+        });
+        let timer;
+        try {
+            const [module] = await Promise.race([
+                Promise.all([import(new URL('theme.js', directory).href), ...ready, domReady]),
+                new Promise((_, reject) => { timer = setTimeout(reject, seconds * 1000); })
+            ]);
+            return { module, sheets };
+        } catch {
+            if (theme !== fallback) sheets.forEach(sheet => sheet.remove());
+            return null;
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    function mountGlass(root) {
+        const template = document.getElementById('glass-template');
+        if (!(template instanceof HTMLTemplateElement)) return false;
+        const shell = template.content.cloneNode(true);
+        const prose = root.querySelector('[data-prose]');
+        const slot = shell.querySelector('[data-prose-slot]');
+        if (!shell.querySelector('main') || !shell.querySelector('nav') || !shell.querySelector('footer') ||
+            Boolean(prose) !== Boolean(slot)) return false;
+        if (prose) slot.append(prose);
+        root.replaceChildren(shell);
+        root.dataset.activeTheme = 'glass';
+        const icons = document.head.querySelectorAll('link[rel="icon"]');
+        const icon = document.createElement('link');
+        icon.rel = 'icon';
+        icon.href = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f46e5'/><text x='50%25' y='55%25' text-anchor='middle' dy='.1em' font-size='18' fill='white' font-family='sans-serif' font-weight='bold'>n</text></svg>";
+        document.head.append(icon);
+        icons.forEach(link => link.remove());
+        return true;
+    }
+
+    async function start() {
+        let loaded = await load(requested, requested === fallback ? 2.5 : 1.7);
+        await domReady;
+        const root = document.getElementById('theme-root');
+        if (!root) return;
+        if (requested === 'glass' && !(loaded && mountGlass(root))) {
+            loaded?.sheets.forEach(sheet => sheet.remove());
+            loaded = await load(fallback, 1.1);
+        }
+        loaded?.module.initialize(root);
+        if (location.hash) {
+            const id = location.hash.slice(1);
+            const target = root.querySelector(':target') ||
+                [...root.querySelectorAll('[id]')].find(element => encodeURIComponent(element.id) === id || element.id === id);
+            target?.scrollIntoView({ behavior: 'instant' });
+        }
+    }
+
+    start().finally(() => {
+        clearTimeout(failOpen);
+        reveal();
+    });
+})();
+</script>
+
+    <noscript><link rel="stylesheet" href="/rupture/theme.css"></noscript>
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+<body class="page-home">
+
+<div id="theme-root" data-active-theme="rupture">
+    <div class="rupture-shell" data-rupture-page="home">
+    
+    <header class="rupture-header">
+        <a class="rupture-brand" href="/">nobody-lab</a>
+    </header>
+    <div class="rupture-chassis">
+        <nav class="rupture-navigation" aria-label="主导航">
+            
+                <a href="/" aria-current="page">首页</a>
+            
+                <a href="/about/">关于我</a>
+            
+                <a href="/archives/">文章</a>
+            
+                <a href="/projects/">项目</a>
+            
+        </nav>
+        <main class="rupture-home">
+    <section class="rupture-poster" data-rupture-scene>
+        <div class="rupture-hero-art" aria-hidden="true">
+            <div class="rupture-horizon" data-background aria-hidden="true"></div>
+            <div class="rupture-hero-rails rupture-hero-rails-rear"></div>
+            <div class="rupture-bust" data-background aria-hidden="true"></div>
+            <div class="rupture-hero-rails rupture-hero-rails-front"></div>
+            <div class="rupture-signal" data-background aria-hidden="true"></div>
+            <div class="rupture-fragments" data-background aria-hidden="true"></div>
+
+        </div>
+        <div class="rupture-ambient" data-background data-rupture-ambient aria-hidden="true"></div>
+        <div class="rupture-poster-copy">
+            <h1 class="rupture-wordmark">
+                <span class="rupture-wordmark-label">nobody-lab</span>
+                <span class="rupture-wordmark-slices" aria-hidden="true">
+                    <span class="rupture-wordmark-slice" data-wordmark="nobody-lab"></span>
+                    <span class="rupture-wordmark-slice" data-wordmark="nobody-lab"></span>
+                    <span class="rupture-wordmark-slice" data-wordmark="nobody-lab"></span>
+                </span>
+            </h1>
+            <div class="rupture-motto">
+                <p>在确定性之外，</p><p>寻找未被命名的可能。</p><p>—— nobody，即无限。</p>
+            </div>
+            <div class="rupture-actions">
+                <a class="rupture-button" href="/archives/">浏览文章 <span aria-hidden="true">↗</span></a>
+                <a class="rupture-button rupture-button-secondary" href="/projects/">项目 <span aria-hidden="true">↗</span></a>
+                <button type="button" class="rupture-replay" data-replay-entrance hidden aria-label="重播首页入场" title="重播首页入场"><span aria-hidden="true">↻</span></button>
+            </div>
+        </div>
+        <span class="rupture-entry" aria-hidden="true">
+    <span class="rupture-entry-cut"></span>
+    <span class="rupture-recovery"></span>
+</span>
+
+    </section>
+</main>
+
+    </div>
+    <div data-reading-progress aria-hidden="true"></div>
+    <footer class="rupture-footer">
+        <span>&copy; 2026 nobody-lab</span>
+        <button type="button" data-pause-ambient aria-pressed="false" hidden>暂停装饰动效</button>
+        <a target="_blank" rel="noopener" href="https://github.com/for-nobody">GitHub</a>
+    </footer>
+</div>
+
+</div>
+<template id="glass-template">
+    
+<nav class="glass-navigation" data-region-nav="origin" data-optic="compound" data-optic-id="primary-navigation"
+    data-optic-material="tinted-frosted" data-optic-work="bevel groove laminate" data-navigation-etch aria-label="主导航">
+    <span class="optic-base" data-optic-view aria-hidden="true"></span>
+    
+        <a href="/" data-optic="lens" data-optic-id="nav-home" data-optic-material="clear"
+            data-optic-work="bevel" data-optic-motion=".68" data-optical-entry="origin" aria-current="page">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">首页</span>
+        </a>
+    
+        <a href="/about/" data-optic="prism" data-optic-id="nav-about" data-optic-material="flint"
+            data-optic-work="facet bevel" data-optic-motion=".68" data-optical-entry="observatory">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">关于我</span>
+        </a>
+    
+        <a href="/archives/" data-optic="slab" data-optic-id="nav-archive" data-optic-material="tinted-frosted"
+            data-optic-work="bevel laminate" data-optic-motion=".68" data-optical-entry="archive">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">文章</span>
+        </a>
+    
+        <a href="/projects/" data-optic="polyhedral" data-optic-id="nav-projects" data-optic-material="dichroic"
+            data-optic-work="facet coat" data-optic-motion=".68" data-optical-entry="exhibition">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">项目</span>
+        </a>
+    
+</nav>
+
+<div data-reading-progress aria-hidden="true"></div>
+
+
+
+<main class="home-main" data-scene="origin" data-scene-anchor="origin-field">
+    <div data-optical-field data-field-mode="ready" data-background aria-hidden="true">
+        <picture>
+            <source media="(max-width: 680px)" srcset="/glass/assets/monumental-convex-lens-rim-small.webp">
+            <img class="field-rim" data-field-rim alt="" width="1240" height="698"
+                src="/glass/assets/monumental-convex-lens-rim.webp" decoding="async">
+        </picture>
+        <canvas class="field-display" data-field-distance></canvas>
+        <canvas class="field-types" data-title-spatial></canvas>
+        <canvas class="field-display" data-field-view></canvas>
+        <canvas class="field-types" data-title-projection></canvas>
+        <figure class="field-sculpture">
+            <picture>
+                <source media="(max-width: 680px)" srcset="/glass/assets/david-optical-smooth-bust-small.webp">
+                <img data-field-bust alt="" width="850" height="1133"
+                    src="/glass/assets/david-optical-smooth-bust.webp" decoding="async" fetchpriority="high">
+            </picture>
+            <canvas class="field-skin" data-field-skin></canvas>
+        </figure>
+    </div>
+    <header class="origin-copy">
+        <h1 class="origin-wordmark" data-wordmark>nobody-lab</h1>
+        <div class="origin-motto">
+            <p>在确定性之外，</p><p>寻找未被命名的可能。</p><p>—— nobody，即无限。</p>
+        </div>
+    </header>
+    <div class="field-controls" data-field-controls hidden>
+        <label>调整透镜 <input type="range" min="-.3" max=".3" step=".025" value="0"></label>
+        <button type="button" aria-pressed="false">暂停光场</button>
+    </div>
+</main>
+
+
+<footer class="glass-footer">
+    <p class="footer-copy">&copy; 2026 nobody-lab</p>
+    
+        <a class="glass-action" target="_blank" rel="noopener" href="https://github.com/for-nobody" data-optic="sphere" data-optic-id="footer-github">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span><span class="optic-caption">GitHub</span>
+        </a>
+    
+</footer>
+
+</template>
+
+
+</body>
+</html>

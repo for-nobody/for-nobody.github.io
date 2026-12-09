@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>1. QT初识-第一个项目 | nobody-lab</title>
+<meta name="description" content="零 前提 QT UI的分类 特性 Qt Widgets (经典派) Qt Quick/QML (现代派) 编程语言 C++ QML (类似 JS/CSS) + C++ 适用场景 传统的桌面软件（如：网盘、IDE） 触屏界面、手机 App、动效丰富的 UI 上手难度 需要一定的 C++ 基础 上手快，界面逻辑分离 信号与…">
+<meta name="author" content="nobody-lab">
+<link rel="license" href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh">
+
+<link rel="canonical" href="https://lab.for-nobody.com/2026/01/28/qt-01-first-project/">
+<meta property="og:url" content="https://lab.for-nobody.com/2026/01/28/qt-01-first-project/">
+
+<meta property="og:title" content="1. QT初识-第一个项目 | nobody-lab">
+<meta property="og:description" content="零 前提 QT UI的分类 特性 Qt Widgets (经典派) Qt Quick/QML (现代派) 编程语言 C++ QML (类似 JS/CSS) + C++ 适用场景 传统的桌面软件（如：网盘、IDE） 触屏界面、手机 App、动效丰富的 UI 上手难度 需要一定的 C++ 基础 上手快，界面逻辑分离 信号与…">
+<meta property="og:type" content="article">
+<meta property="og:locale" content="zh_CN">
+
+<meta property="article:published_time" content="2026-01-28T06:27:00.000Z">
+
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="1. QT初识-第一个项目 | nobody-lab">
+<meta name="twitter:description" content="零 前提 QT UI的分类 特性 Qt Widgets (经典派) Qt Quick/QML (现代派) 编程语言 C++ QML (类似 JS/CSS) + C++ 适用场景 传统的桌面软件（如：网盘、IDE） 触屏界面、手机 App、动效丰富的 UI 上手难度 需要一定的 C++ 基础 上手快，界面逻辑分离 信号与…">
+
+
+    <link rel="icon" href="/rupture/assets/favicon.ico" type="image/x-icon" sizes="16x16 32x32 48x48">
+    <link rel="icon" href="/rupture/assets/favicon-16.png" type="image/png" sizes="16x16">
+    <link rel="icon" href="/rupture/assets/favicon-32.png" type="image/png" sizes="32x32">
+    <link rel="icon" href="/rupture/assets/favicon.svg" type="image/svg+xml" sizes="any">
+    <link rel="stylesheet" href="/core/base.css">
+    <script data-glass="/glass/" data-rupture="/rupture/">
+(() => {
+    const documentRoot = document.documentElement;
+    const assets = { ...document.currentScript.dataset };
+    const key = 'nobody-lab-ui';
+    const legacyKey = 'nobody-lab-version';
+    const fallback = 'rupture';
+    const legacy = new Set(['v2', 'v3', 'acid']);
+    const valid = theme => theme === 'glass' || theme === fallback;
+    const domReady = new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
+
+    function readPreference(migrate = false) {
+        try {
+            const current = localStorage.getItem(key);
+            if (valid(current)) return current;
+            if (migrate && legacy.has(localStorage.getItem(legacyKey))) savePreference(fallback);
+            return fallback;
+        } catch {
+            return fallback;
+        }
+    }
+
+    function savePreference(theme) {
+        try {
+            localStorage.setItem(key, theme);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    const requested = readPreference(true);
+    
+    const currentTheme = () => document.getElementById('theme-root')?.dataset.activeTheme ?? requested;
+    window.nobodyLabTheme = Object.freeze({
+        get: currentTheme,
+        set(theme) {
+            if (!valid(theme) || !savePreference(theme)) return false;
+            if (theme !== currentTheme()) location.reload();
+            return true;
+        }
+    });
+
+    function refreshIfPreferenceChanged() {
+        if (requested !== readPreference()) location.reload();
+    }
+    window.addEventListener('pageshow', event => {
+        if (event.persisted) refreshIfPreferenceChanged();
+    });
+    window.addEventListener('storage', event => {
+        if ([key, legacyKey, null].includes(event.key)) refreshIfPreferenceChanged();
+    });
+
+    documentRoot.setAttribute('data-theme-pending', '');
+    function reveal() {
+        documentRoot.removeAttribute('data-theme-pending');
+        const root = document.getElementById('theme-root');
+        if (root) root.inert = false;
+    }
+    domReady.then(() => {
+        const root = document.getElementById('theme-root');
+        if (root && documentRoot.hasAttribute('data-theme-pending')) root.inert = true;
+    });
+    const failOpen = setTimeout(reveal, 3000);
+
+    async function load(theme, seconds) {
+        const directory = new URL(assets[theme], location.href);
+        const sheets = [document.createElement('link')];
+        const paths = ['theme.css'];
+        sheets[0].dataset.themeStyle = theme;
+        
+        const ready = sheets.map((sheet, index) => {
+            sheet.rel = 'stylesheet';
+            sheet.href = new URL(paths[index], directory);
+            const loaded = new Promise((resolve, reject) => {
+                sheet.onload = resolve;
+                sheet.onerror = reject;
+            });
+            document.head.append(sheet);
+            return loaded;
+        });
+        let timer;
+        try {
+            const [module] = await Promise.race([
+                Promise.all([import(new URL('theme.js', directory).href), ...ready, domReady]),
+                new Promise((_, reject) => { timer = setTimeout(reject, seconds * 1000); })
+            ]);
+            return { module, sheets };
+        } catch {
+            if (theme !== fallback) sheets.forEach(sheet => sheet.remove());
+            return null;
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    function mountGlass(root) {
+        const template = document.getElementById('glass-template');
+        if (!(template instanceof HTMLTemplateElement)) return false;
+        const shell = template.content.cloneNode(true);
+        const prose = root.querySelector('[data-prose]');
+        const slot = shell.querySelector('[data-prose-slot]');
+        if (!shell.querySelector('main') || !shell.querySelector('nav') || !shell.querySelector('footer') ||
+            Boolean(prose) !== Boolean(slot)) return false;
+        if (prose) slot.append(prose);
+        root.replaceChildren(shell);
+        root.dataset.activeTheme = 'glass';
+        const icons = document.head.querySelectorAll('link[rel="icon"]');
+        const icon = document.createElement('link');
+        icon.rel = 'icon';
+        icon.href = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f46e5'/><text x='50%25' y='55%25' text-anchor='middle' dy='.1em' font-size='18' fill='white' font-family='sans-serif' font-weight='bold'>n</text></svg>";
+        document.head.append(icon);
+        icons.forEach(link => link.remove());
+        return true;
+    }
+
+    async function start() {
+        let loaded = await load(requested, requested === fallback ? 2.5 : 1.7);
+        await domReady;
+        const root = document.getElementById('theme-root');
+        if (!root) return;
+        if (requested === 'glass' && !(loaded && mountGlass(root))) {
+            loaded?.sheets.forEach(sheet => sheet.remove());
+            loaded = await load(fallback, 1.1);
+        }
+        loaded?.module.initialize(root);
+        if (location.hash) {
+            const id = location.hash.slice(1);
+            const target = root.querySelector(':target') ||
+                [...root.querySelectorAll('[id]')].find(element => encodeURIComponent(element.id) === id || element.id === id);
+            target?.scrollIntoView({ behavior: 'instant' });
+        }
+    }
+
+    start().finally(() => {
+        clearTimeout(failOpen);
+        reveal();
+    });
+})();
+</script>
+
+    <noscript><link rel="stylesheet" href="/rupture/theme.css"></noscript>
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+<body class="page-articles">
+
+<div id="theme-root" data-active-theme="rupture">
+    <div class="rupture-shell" data-rupture-page="post">
+    
+    <header class="rupture-header">
+        <a class="rupture-brand" href="/">nobody-lab</a>
+    </header>
+    <div class="rupture-chassis">
+        <nav class="rupture-navigation" aria-label="主导航">
+            
+                <a href="/">首页</a>
+            
+                <a href="/about/">关于我</a>
+            
+                <a href="/archives/" aria-current="location">文章</a>
+            
+                <a href="/projects/">项目</a>
+            
+        </nav>
+        <main class="rupture-post">
+    <article>
+        <header class="rupture-post-heading">
+            <a class="rupture-back" href="/archives/"><span aria-hidden="true">↖</span> 文章归档</a>
+            <h1>1. QT初识-第一个项目</h1>
+            <p class="post-meta"><time datetime="2026-01-28">2026-01-28</time></p>
+
+    <ul class="post-taxonomies" aria-label="分类">
+        
+            <li><a href="/categories/%E6%95%99%E7%A8%8B/">教程</a></li>
+        
+    </ul>
+
+    <ul class="post-taxonomies" aria-label="标签">
+        
+            <li><a href="/tags/Qt/">Qt</a></li>
+        
+    </ul>
+
+
+        </header>
+        
+        <div class="rupture-reading">
+            
+                <details class="rupture-contents" data-reading-outline>
+                    <summary>目录</summary>
+                    <nav aria-label="文章目录"><ol class="rupture-toc"><li class="rupture-toc-item rupture-toc-level-2"><a class="rupture-toc-link" href="#%E9%9B%B6-%E5%89%8D%E6%8F%90"><span class="rupture-toc-text">零 前提</span></a><ol class="rupture-toc-child"><li class="rupture-toc-item rupture-toc-level-3"><a class="rupture-toc-link" href="#QT-UI%E7%9A%84%E5%88%86%E7%B1%BB"><span class="rupture-toc-text">QT UI的分类</span></a></li><li class="rupture-toc-item rupture-toc-level-3"><a class="rupture-toc-link" href="#%E4%BF%A1%E5%8F%B7%E4%B8%8E%E6%A7%BD-Signals-Slots"><span class="rupture-toc-text">信号与槽 (Signals &amp; Slots)</span></a></li><li class="rupture-toc-item rupture-toc-level-3"><a class="rupture-toc-link" href="#%E6%96%87%E4%BB%B6%E6%80%BB%E8%A7%88"><span class="rupture-toc-text">文件总览</span></a><ol class="rupture-toc-child"><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#CMakeLists-txt-%E6%96%BD%E5%B7%A5%E8%93%9D%E5%9B%BE"><span class="rupture-toc-text">CMakeLists.txt (施工蓝图)</span></a></li><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#main-cpp-%E5%90%AF%E5%8A%A8%E5%BC%80%E5%85%B3"><span class="rupture-toc-text">main.cpp (启动开关)</span></a></li><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#test-h-test-cpp-%E5%A4%A7%E8%84%91%E4%B8%8E%E9%80%BB%E8%BE%91"><span class="rupture-toc-text">test.h &amp; test.cpp (大脑与逻辑)</span></a></li><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#test-ui-%E8%A7%86%E8%A7%89%E8%AE%BE%E8%AE%A1"><span class="rupture-toc-text">test.ui (视觉设计)</span></a></li></ol></li></ol></li><li class="rupture-toc-item rupture-toc-level-2"><a class="rupture-toc-link" href="#%E4%B8%80-%E5%88%9B%E5%BB%BA"><span class="rupture-toc-text">一 创建</span></a><ol class="rupture-toc-child"><li class="rupture-toc-item rupture-toc-level-3"><a class="rupture-toc-link" href="#Step-1"><span class="rupture-toc-text">Step 1:</span></a></li><li class="rupture-toc-item rupture-toc-level-3"><a class="rupture-toc-link" href="#Step-2"><span class="rupture-toc-text">Step 2:</span></a></li><li class="rupture-toc-item rupture-toc-level-3"><a class="rupture-toc-link" href="#Step-3%EF%BC%9A"><span class="rupture-toc-text">Step 3：</span></a><ol class="rupture-toc-child"><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#detail%E9%80%89%E6%8B%A9%EF%BC%9A"><span class="rupture-toc-text">detail选择：</span></a></li></ol></li><li class="rupture-toc-item rupture-toc-level-3"><a class="rupture-toc-link" href="#Step-4%EF%BC%9A"><span class="rupture-toc-text">Step 4：</span></a></li><li class="rupture-toc-item rupture-toc-level-3"><a class="rupture-toc-link" href="#1-%E5%BA%94%E8%AF%A5%E5%8B%BE%E9%80%89%E5%93%AA%E4%B8%80%E4%B8%AA%EF%BC%9F"><span class="rupture-toc-text">1. 应该勾选哪一个？</span></a></li><li class="rupture-toc-item rupture-toc-level-3"><a class="rupture-toc-link" href="#2-%E7%8A%B6%E6%80%81%E5%9B%BE%E6%A0%87%E4%BB%A3%E8%A1%A8%E4%BB%80%E4%B9%88%EF%BC%9F"><span class="rupture-toc-text">2. 状态图标代表什么？</span></a></li><li class="rupture-toc-item rupture-toc-level-3"><a class="rupture-toc-link" href="#Step-5%EF%BC%9A"><span class="rupture-toc-text">Step 5：</span></a></li></ol></li><li class="rupture-toc-item rupture-toc-level-2"><a class="rupture-toc-link" href="#%E4%BA%8C-%E8%AE%BE%E8%AE%A1%EF%BC%9A%E7%82%B9%E5%87%BB%E6%8C%89%E9%92%AE%E4%BB%A5%E6%94%B9%E5%8F%98%E6%96%87%E5%AD%97%E5%86%85%E5%AE%B9"><span class="rupture-toc-text">二 设计：点击按钮以改变文字内容</span></a><ol class="rupture-toc-child"><li class="rupture-toc-item rupture-toc-level-3"><a class="rupture-toc-link" href="#%E5%8A%A8%E6%89%8B%E5%AE%9E%E7%8E%B0%E7%AC%AC%E4%B8%80%E4%B8%AA%E5%8A%9F%E8%83%BD%EF%BC%9A%E7%82%B9%E5%87%BB%E6%8C%89%E9%92%AE%E5%BC%B9%E7%AA%97"><span class="rupture-toc-text">动手实现第一个功能：点击按钮弹窗</span></a><ol class="rupture-toc-child"><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#%E7%AC%AC%E4%B8%80%E6%AD%A5%EF%BC%9A%E8%AE%BE%E8%AE%A1-UI"><span class="rupture-toc-text">第一步：设计 UI</span></a></li><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#%E7%AC%AC%E4%BA%8C%E6%AD%A5%EF%BC%9A%E5%85%B3%E8%81%94%E4%BF%A1%E5%8F%B7%E4%B8%8E%E6%A7%BD%EF%BC%88%E6%A0%B8%E5%BF%83%E6%AD%A5%E9%AA%A4%EF%BC%89"><span class="rupture-toc-text">第二步：关联信号与槽（核心步骤）</span></a></li><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#%E7%AC%AC%E4%B8%89%E6%AD%A5%EF%BC%9A%E7%BC%96%E5%86%99%E9%80%BB%E8%BE%91"><span class="rupture-toc-text">第三步：编写逻辑</span></a></li><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#%E7%AC%AC%E5%9B%9B%E6%AD%A5%EF%BC%9A%E8%BF%90%E8%A1%8C%E4%BD%A0%E7%9A%84%E9%A1%B9%E7%9B%AE"><span class="rupture-toc-text">第四步：运行你的项目</span></a></li></ol></li><li class="rupture-toc-item rupture-toc-level-3"><a class="rupture-toc-link" href="#%E5%B8%B8%E8%A7%81%E5%B0%8F%E9%97%AE%E9%A2%98"><span class="rupture-toc-text">常见小问题</span></a></li><li class="rupture-toc-item rupture-toc-level-3"><a class="rupture-toc-link" href="#%E5%86%99%E5%9C%A8%E4%B9%8B%E5%90%8E%EF%BC%9A"><span class="rupture-toc-text">写在之后：</span></a><ol class="rupture-toc-child"><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#%E6%A0%B8%E5%BF%83%E7%81%B5%E9%AD%82%EF%BC%9A%E4%BF%A1%E5%8F%B7%E4%B8%8E%E6%A7%BD-Signals-Slots"><span class="rupture-toc-text">核心灵魂：信号与槽 (Signals &amp; Slots)</span></a></li><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#%E5%AF%B9%E8%B1%A1%E6%A0%91-Object-Tree"><span class="rupture-toc-text">对象树 (Object Tree)</span></a></li><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#%E5%B8%83%E5%B1%80%E7%AE%A1%E7%90%86%E5%99%A8-Layouts"><span class="rupture-toc-text">布局管理器 (Layouts)</span></a></li></ol></li></ol></li><li class="rupture-toc-item rupture-toc-level-2"><a class="rupture-toc-link" href="#%E4%B8%89-%E8%AE%BE%E8%AE%A1-%E8%BE%93%E5%85%A5%E6%96%87%E6%9C%AC%E5%B9%B6%E7%82%B9%E5%87%BB%E6%8C%89%E9%92%AE%E4%BB%A5%E6%98%BE%E7%A4%BA%E8%BE%93%E5%85%A5%E5%86%85%E5%AE%B9"><span class="rupture-toc-text">三 设计 输入文本并点击按钮以显示输入内容</span></a><ol class="rupture-toc-child"><li class="rupture-toc-item rupture-toc-level-3"><a class="rupture-toc-link" href="#%E4%B8%BA%E5%AE%83%E6%B7%BB%E5%8A%A0%E4%B8%80%E4%B8%AA%E5%8A%9F%E8%83%BD%EF%BC%9A%E8%AE%A9%E4%BD%A0%E8%BE%93%E5%85%A5%E4%B8%80%E6%AE%B5%E6%96%87%E6%9C%AC%EF%BC%8C%E6%8C%89%E4%B8%8B%E6%8C%89%E9%92%AE%EF%BC%8C%E5%9C%A8label%E6%A0%87%E7%AD%BE%E4%B8%8A%E6%98%BE%E7%A4%BA%E5%86%85%E5%AE%B9"><span class="rupture-toc-text">为它添加一个功能：让你输入一段文本，按下按钮，在label标签上显示内容</span></a><ol class="rupture-toc-child"><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#%E7%AC%AC%E4%B8%80%E6%AD%A5%EF%BC%9A%E5%9C%A8-UI-%E7%95%8C%E9%9D%A2%E6%B7%BB%E5%8A%A0%E8%BE%93%E5%85%A5%E6%A1%86"><span class="rupture-toc-text">第一步：在 UI 界面添加输入框</span></a></li><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#%E7%AC%AC%E4%BA%8C%E6%AD%A5%EF%BC%9A%E7%BC%96%E5%86%99%E8%81%94%E5%8A%A8%E4%BB%A3%E7%A0%81"><span class="rupture-toc-text">第二步：编写联动代码</span></a></li><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#%E7%AC%AC%E4%B8%89%E6%AD%A5%EF%BC%9A%E7%90%86%E8%A7%A3%E8%83%8C%E5%90%8E%E7%9A%84%E7%9F%A5%E8%AF%86%E7%82%B9"><span class="rupture-toc-text">第三步：理解背后的知识点</span></a></li></ol></li><li class="rupture-toc-item rupture-toc-level-3"><a class="rupture-toc-link" href="#%E8%BF%9B%E9%98%B6%E4%B8%80%E4%B8%AA%E5%B0%8F%E5%8A%9F%E8%83%BD%EF%BC%9A%E5%B0%9D%E8%AF%95%E4%B8%80%E8%BE%B9%E8%BE%93%E5%85%A5%EF%BC%8Clabel%E6%A0%87%E7%AD%BE%E8%B7%9F%E7%9D%80%E5%8F%98%E5%8C%96"><span class="rupture-toc-text">进阶一个小功能：尝试一边输入，label标签跟着变化</span></a></li></ol></li></ol></nav>
+                </details>
+            
+            <div class="post-content" data-prose-slot><div data-prose><h2 id="零-前提"><a href="#零-前提" class="headerlink" title="零 前提"></a>零 前提</h2><h3 id="QT-UI的分类"><a href="#QT-UI的分类" class="headerlink" title="QT UI的分类"></a>QT UI的分类</h3><table>
+<thead>
+<tr>
+<th><strong>特性</strong></th>
+<th><strong>Qt Widgets (经典派)</strong></th>
+<th><strong>Qt Quick&#x2F;QML (现代派)</strong></th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>编程语言</strong></td>
+<td>C++</td>
+<td>QML (类似 JS&#x2F;CSS) + C++</td>
+</tr>
+<tr>
+<td><strong>适用场景</strong></td>
+<td>传统的桌面软件（如：网盘、IDE）</td>
+<td>触屏界面、手机 App、动效丰富的 UI</td>
+</tr>
+<tr>
+<td><strong>上手难度</strong></td>
+<td>需要一定的 C++ 基础</td>
+<td>上手快，界面逻辑分离</td>
+</tr>
+</tbody></table>
+<h3 id="信号与槽-Signals-Slots"><a href="#信号与槽-Signals-Slots" class="headerlink" title="信号与槽 (Signals &amp; Slots)"></a>信号与槽 (Signals &amp; Slots)</h3><p>这是 Qt 的灵魂。简单来说，它解决了“当一个按钮被点击时，程序该执行什么逻辑”的问题。</p>
+<ul>
+<li><strong>信号 (Signal)：</strong> 发生的事件（例如：按钮被点了一下）。</li>
+<li><strong>槽 (Slot)：</strong> 处理事件的函数（例如：关闭窗口、保存文件）。</li>
+<li><strong>连接 (Connect)：</strong> 你只需要一行代码或者在 UI 设计器里拉一条线，把它们连起来。</li>
+</ul>
+<h3 id="文件总览"><a href="#文件总览" class="headerlink" title="文件总览"></a>文件总览</h3><h4 id="CMakeLists-txt-施工蓝图"><a href="#CMakeLists-txt-施工蓝图" class="headerlink" title="CMakeLists.txt (施工蓝图)"></a><strong>CMakeLists.txt (施工蓝图)</strong></h4><p>这是项目的“指挥官”。它告诉编译器：</p>
+<ul>
+<li>我们需要用到 Qt 的哪些模块（比如 <code>Widgets</code>）。</li>
+<li>哪些 <code>.cpp</code> 文件需要被编译。</li>
+<li>哪些 <code>.ui</code> 文件需要转换成 C++ 代码。<blockquote>
+<p><strong>新手笔记：</strong> 你暂时不需要手动修改它，但记得：如果你以后给项目添加了新的图片或第三方库，都要在这里“打报告”。</p>
+</blockquote>
+</li>
+</ul>
+<h4 id="main-cpp-启动开关"><a href="#main-cpp-启动开关" class="headerlink" title="main.cpp (启动开关)"></a><strong>main.cpp (启动开关)</strong></h4><p>这是程序的入口点。</p>
+<figure class="highlight c++"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">int</span> <span class="title">main</span><span class="params">(<span class="type">int</span> argc, <span class="type">char</span> *argv[])</span> </span>&#123;</span><br><span class="line">    <span class="function">QApplication <span class="title">a</span><span class="params">(argc, argv)</span></span>; <span class="comment">// 管理程序的生命周期、事件循环</span></span><br><span class="line">    test w;                     <span class="comment">// 创建你写的那个窗口对象</span></span><br><span class="line">    w.<span class="built_in">show</span>();                   <span class="comment">// 把窗口显示出来</span></span><br><span class="line">    <span class="keyword">return</span> a.<span class="built_in">exec</span>();            <span class="comment">// 让程序进入“待命状态”，等待你的点击</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<h4 id="test-h-test-cpp-大脑与逻辑"><a href="#test-h-test-cpp-大脑与逻辑" class="headerlink" title="test.h &amp; test.cpp (大脑与逻辑)"></a><strong>test.h &amp; test.cpp (大脑与逻辑)</strong></h4><ul>
+<li><strong><code>test.h</code></strong>：定义了窗口长什么样，有哪些功能。<ul>
+<li>你会看到 <code>Q_OBJECT</code> 这个宏，它是 Qt 的“魔法核心”，有了它才能使用<strong>信号与槽</strong>。</li>
+</ul>
+</li>
+<li><strong><code>test.cpp</code></strong>：实现具体的功能。<ul>
+<li><code>ui-&gt;setupUi(this);</code> 这行代码至关重要，它负责把你在 UI 设计器里画的东西“翻译”并加载到代码中。</li>
+</ul>
+</li>
+</ul>
+<h4 id="test-ui-视觉设计"><a href="#test-ui-视觉设计" class="headerlink" title="test.ui (视觉设计)"></a><strong>test.ui (视觉设计)</strong></h4><p>这是一个 XML 格式的文件。当你双击它时，Qt Creator 会自动开启 <strong>Qt Designer</strong>。它让你不需要写代码就能布局界面。</p>
+<h2 id="一-创建"><a href="#一-创建" class="headerlink" title="一 创建"></a>一 创建</h2><h3 id="Step-1"><a href="#Step-1" class="headerlink" title="Step 1:"></a>Step 1:</h3><p>打开 <strong>Qt Creator</strong>，点击 <strong>“New Project”</strong>，选择 <strong>“Qt Widgets Application”</strong>。</p>
+<h3 id="Step-2"><a href="#Step-2" class="headerlink" title="Step 2:"></a>Step 2:</h3><ul>
+<li>build system选择cmake for qt5 and qt6</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th><strong>特性</strong></th>
+<th><strong>CMake (推荐)</strong></th>
+<th><strong>qmake (传统)</strong></th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>行业地位</strong></td>
+<td>C++ 事实上的行业标准，通用性极强</td>
+<td>仅限于 Qt 项目，正逐渐被边缘化</td>
+</tr>
+<tr>
+<td><strong>Qt 版本支持</strong></td>
+<td>完美支持 Qt 5.15+ 和 <strong>Qt 6 (原生构建)</strong></td>
+<td>Qt 5 的主力，但 Qt 6 仅为兼容提供</td>
+</tr>
+<tr>
+<td><strong>三方库集成</strong></td>
+<td>极度方便（配合 <code>vcpkg</code> 或 <code>conan</code>）</td>
+<td>非常痛苦，通常需要手动配置路径</td>
+</tr>
+<tr>
+<td><strong>构建速度</strong></td>
+<td>配合 Ninja 构建工具，速度极快</td>
+<td>相对较慢</td>
+</tr>
+<tr>
+<td><strong>维护状态</strong></td>
+<td>持续更新，功能日益强大</td>
+<td>仅维护，不再增加新功能</td>
+</tr>
+</tbody></table>
+<h3 id="Step-3："><a href="#Step-3：" class="headerlink" title="Step 3："></a>Step 3：</h3><h4 id="detail选择："><a href="#detail选择：" class="headerlink" title="detail选择："></a>detail选择：</h4><ul>
+<li><strong>Class Name (类名):</strong> 这是你窗口类的名字。<ul>
+<li><strong>建议：</strong> 默认通常是 <code>MainWindow</code> 或 <code>Widget</code>。如果你在做一个记事本，可以改名为 <code>Notepad</code>。首字母务必大写。</li>
+</ul>
+</li>
+<li><strong>Base Class (基类):</strong>  这是最重要的选择，决定了你窗口的“基因”：  <strong><code>QMainWindow</code>:</strong> 最常用。自带菜单栏、状态栏、工具栏。适合做功能完整的桌面软件。  <strong><code>QWidget</code>:</strong> 最基础的空白面板。没有菜单栏，适合做简单的插件、自定义控件或小窗口。  <strong><code>QDialog</code>:</strong> 对话框。通常带有“确定&#x2F;取消”按钮，适合做弹窗、设置界面。</li>
+<li><strong>Header &#x2F; Source File (头文件与源文件):</strong>  这是存放 C++ 代码的文件名。<ul>
+<li><strong>建议：</strong> 保持默认（通常与类名同名，小写）。例如类名是 <code>MainWindow</code>，文件名就是 <code>mainwindow.h</code> 和 <code>mainwindow.cpp</code>。</li>
+</ul>
+</li>
+<li><strong>Generate Form (生成表单 &#x2F; .ui 文件):</strong>  <ul>
+<li><strong>勾选（强烈建议）：</strong> 如果你想通过“拖拽”来设计界面，就一定要勾选。它会生成一个 <code>.ui</code> 文件。</li>
+<li><strong>不勾选：</strong> 你需要完全通过 C++ 代码一行行写出界面（适合高手或动态界面）。</li>
+</ul>
+</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th><strong>你的目标</strong></th>
+<th><strong>基类 (Base Class) 选择</strong></th>
+<th><strong>是否勾选 Generate Form</strong></th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>做一个标准的桌面软件</strong></td>
+<td><code>QMainWindow</code></td>
+<td><strong>是</strong> (新手最推荐)</td>
+</tr>
+<tr>
+<td><strong>做一个登录界面或设置弹窗</strong></td>
+<td><code>QDialog</code></td>
+<td><strong>是</strong></td>
+</tr>
+<tr>
+<td><strong>做一个嵌入在其他窗口里的组件</strong></td>
+<td><code>QWidget</code></td>
+<td><strong>是</strong></td>
+</tr>
+<tr>
+<td><strong>纯代码练习 &#x2F; 深度自定义 UI</strong></td>
+<td>任意</td>
+<td><strong>否</strong></td>
+</tr>
+</tbody></table>
+<h3 id="Step-4："><a href="#Step-4：" class="headerlink" title="Step 4："></a>Step 4：</h3><ul>
+<li>构建套件：<br>  <strong>构建套件 (Kit)</strong> 简单来说就是一套工具箱，它告诉 Qt Creator 用哪个编译器、哪个版本的 Qt 库以及为哪个平台（Windows&#x2F;Android&#x2F;Embedded）构建程序。<h3 id="1-应该勾选哪一个？"><a href="#1-应该勾选哪一个？" class="headerlink" title="1. 应该勾选哪一个？"></a>1. 应该勾选哪一个？</h3>  如果你在安装时选择了默认组件，你可能会看到类似下面的选项：<ul>
+<li><strong>Desktop Qt 6.x.x MinGW 64-bit:</strong> <strong>(首选推荐)</strong><ul>
+<li><strong>理由：</strong> MinGW 是一个开源的编译器（GCC 的 Windows 版），它安装简单，对标准 C++ 支持很好，非常适合学习和练习。</li>
+</ul>
+</li>
+<li><strong>Desktop Qt 6.x.x MSVC 2019&#x2F;2022:</strong> <strong>(备选)</strong><ul>
+<li><strong>理由：</strong> 这是微软的编译器。如果你电脑上装过 Visual Studio，这个选项会出现。它在性能优化和调试大型商业项目时很有优势，但初学者配置起来可能稍显麻烦。</li>
+</ul>
+</li>
+<li><strong>Android &#x2F; WebAssembly:</strong> <strong>(先不要选)</strong><ul>
+<li><strong>理由：</strong> 这些是跨平台开发用的。如果你现在只是在电脑上跑个小窗口，勾选它们只会增加编译负担。</li>
+</ul>
+</li>
+</ul>
+<h3 id="2-状态图标代表什么？"><a href="#2-状态图标代表什么？" class="headerlink" title="2. 状态图标代表什么？"></a>2. 状态图标代表什么？</h3><p>  在 Kit 名字前面通常会有个小图标：</p>
+<ul>
+<li><strong>蓝色星号&#x2F;勾选：</strong> 正常的、配置完好的 Kit，可以直接使用。</li>
+<li><strong>黄色感叹号：</strong> 配置有缺失。可能是你装了 Qt 库但没装编译器，或者路径没对上。</li>
+<li><strong>红色感叹号：</strong> 无法工作，通常是编译器或 Qt 版本完全找不到了。</li>
+</ul>
+</li>
+</ul>
+<h3 id="Step-5："><a href="#Step-5：" class="headerlink" title="Step 5："></a>Step 5：</h3><ul>
+<li>完成</li>
+</ul>
+<h2 id="二-设计：点击按钮以改变文字内容"><a href="#二-设计：点击按钮以改变文字内容" class="headerlink" title="二 设计：点击按钮以改变文字内容"></a>二 设计：点击按钮以改变文字内容</h2><h3 id="动手实现第一个功能：点击按钮弹窗"><a href="#动手实现第一个功能：点击按钮弹窗" class="headerlink" title="动手实现第一个功能：点击按钮弹窗"></a>动手实现第一个功能：点击按钮弹窗</h3><p>既然项目已经建好了，我们来做一个最经典的测试：<strong>点击按钮，改变文字内容。</strong></p>
+<h4 id="第一步：设计-UI"><a href="#第一步：设计-UI" class="headerlink" title="第一步：设计 UI"></a>第一步：设计 UI</h4><ol>
+<li>在左侧列表双击 <strong><code>test.ui</code></strong>。</li>
+<li>在左侧组件库找到 <strong>Label</strong>（标签），拖到窗口中间，双击它改名为“等待点击”。</li>
+<li>找到 <strong>Push Button</strong>（按钮），拖到窗口里，双击它改名为“点我”。</li>
+<li>在右下角的属性栏里，把这个按钮的 <code>objectName</code> 改为 <code>btn_test</code>（方便在代码里找到它）。</li>
+</ol>
+<h4 id="第二步：关联信号与槽（核心步骤）"><a href="#第二步：关联信号与槽（核心步骤）" class="headerlink" title="第二步：关联信号与槽（核心步骤）"></a>第二步：关联信号与槽（核心步骤）</h4><ol>
+<li>在 UI 界面上，右键点击你刚放上去的<strong>按钮</strong>。</li>
+<li>选择 <strong>“转到槽…” (Go to slot…)</strong>。</li>
+<li>在弹出的对话框中选择第一个 <code>clicked()</code>，点击确定。</li>
+<li><strong>奇迹发生了：</strong> Qt Creator 会自动跳转到 <code>test.cpp</code>，并帮你生成了一个函数：</li>
+</ol>
+<figure class="highlight c++"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">void</span> <span class="title">test::on_btn_test_clicked</span><span class="params">()</span> </span>&#123;</span><br><span class="line">        <span class="comment">// 这里就是点击按钮后会执行的代码</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<h4 id="第三步：编写逻辑"><a href="#第三步：编写逻辑" class="headerlink" title="第三步：编写逻辑"></a>第三步：编写逻辑</h4><p>在刚才生成的函数里加入一行代码：</p>
+<figure class="highlight c++"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">void</span> <span class="title">test::on_btn_test_clicked</span><span class="params">()</span></span></span><br><span class="line"><span class="function"></span>&#123;</span><br><span class="line">    <span class="comment">// ui 指针指向的就是你的界面，label 是那个标签的名字</span></span><br><span class="line">    ui-&gt;label-&gt;<span class="built_in">setText</span>(<span class="string">&quot;你好，Qt！项目运行成功！&quot;</span>);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<h4 id="第四步：运行你的项目"><a href="#第四步：运行你的项目" class="headerlink" title="第四步：运行你的项目"></a>第四步：运行你的项目</h4><p>点击 Qt Creator 左下角的 <strong>绿色三角形图标 (Run)</strong>。</p>
+<ul>
+<li><strong>编译过程：</strong> CMake 会开始工作，处理你的文件。</li>
+<li><strong>结果：</strong> 弹出一个空白窗口，上面有你放的标签和按钮。点击按钮，标签文字就会瞬间改变。</li>
+</ul>
+<h3 id="常见小问题"><a href="#常见小问题" class="headerlink" title="常见小问题"></a>常见小问题</h3><ul>
+<li><strong>报错 “collect2: error: ld returned 1 exit status”:</strong> 这通常是因为你之前的程序还在运行，窗口没关，导致无法写入新的程序。<strong>关掉之前的测试窗口再点运行</strong>即可。</li>
+<li><strong>找不到 UI 组件：</strong> 如果你在代码里输入 <code>ui-&gt;</code> 后面没提示你的按钮名字，按一下 <code>Ctrl + Shift + B</code>（构建项目），Qt 就会重新刷新 UI 索引。</li>
+</ul>
+<p><strong>恭喜你完成了第一个 Qt 项目！</strong></p>
+<h3 id="写在之后："><a href="#写在之后：" class="headerlink" title="写在之后："></a>写在之后：</h3><h4 id="核心灵魂：信号与槽-Signals-Slots"><a href="#核心灵魂：信号与槽-Signals-Slots" class="headerlink" title="核心灵魂：信号与槽 (Signals &amp; Slots)"></a><strong>核心灵魂：信号与槽 (Signals &amp; Slots)</strong></h4><p>这是 Qt 最引以为傲的机制。你可以把它想象成“广播站”与“收音机”：</p>
+<ul>
+<li><strong>信号 (Signal)</strong>：当某个事件发生时发出的广播。例如：按钮被点击了 (<code>clicked</code>)。</li>
+<li><strong>槽 (Slot)</strong>：接收到广播后执行的动作。例如：你写的 <code>on_btn_test_clicked()</code> 函数。</li>
+</ul>
+<h4 id="对象树-Object-Tree"><a href="#对象树-Object-Tree" class="headerlink" title="对象树 (Object Tree)"></a><strong>对象树 (Object Tree)</strong></h4><p>在 Qt 中，当你给一个控件（比如 Label）指定了父窗口（Parent）后，你不需要手动去 <code>delete</code> 它。</p>
+<ul>
+<li><strong>原理</strong>：当父窗口（你的 <code>test</code> 类）销毁时，它会自动把肚子里所有的子控件统统销毁。这帮你省去了很多内存管理的烦恼。</li>
+</ul>
+<h4 id="布局管理器-Layouts"><a href="#布局管理器-Layouts" class="headerlink" title="布局管理器 (Layouts)"></a><strong>布局管理器 (Layouts)</strong></h4><p>初学者最容易犯的错误是“写死位置”。如果你直接拖动按钮，缩放窗口时按钮位置会乱掉。</p>
+<ul>
+<li><strong>解决</strong>：选中背景，点击工具栏上的 <strong>“Lay Out Vertically”</strong>（垂直布局）或 <strong>“Lay Out Horizontally”</strong>（水平布局）。这样你的界面就能自动随窗口大小伸缩了。</li>
+</ul>
+<h2 id="三-设计-输入文本并点击按钮以显示输入内容"><a href="#三-设计-输入文本并点击按钮以显示输入内容" class="headerlink" title="三 设计 输入文本并点击按钮以显示输入内容"></a>三 设计 输入文本并点击按钮以显示输入内容</h2><h3 id="为它添加一个功能：让你输入一段文本，按下按钮，在label标签上显示内容"><a href="#为它添加一个功能：让你输入一段文本，按下按钮，在label标签上显示内容" class="headerlink" title="为它添加一个功能：让你输入一段文本，按下按钮，在label标签上显示内容"></a>为它添加一个功能：让你输入一段文本，按下按钮，在label标签上显示内容</h3><h4 id="第一步：在-UI-界面添加输入框"><a href="#第一步：在-UI-界面添加输入框" class="headerlink" title="第一步：在 UI 界面添加输入框"></a>第一步：在 UI 界面添加输入框</h4><ol>
+<li>双击项目中的 <code>test.ui</code> 进入设计模式。</li>
+<li>在左侧组件库（Widget Box）中找到 <strong>Line Edit</strong>（输入框），把它拖到窗口里。</li>
+<li><strong>关键动作：</strong> 选中这个输入框，在右侧的“属性编辑器”里，把 <code>objectName</code> 修改为 <code>inputName</code>。</li>
+<li>（可选）把之前的按钮（Push Button）文字改为“点击打招呼”，把标签（Label）文字改为“等待输入…”。</li>
+</ol>
+<h4 id="第二步：编写联动代码"><a href="#第二步：编写联动代码" class="headerlink" title="第二步：编写联动代码"></a>第二步：编写联动代码</h4><ol>
+<li>回到你的 <code>test.cpp</code> 文件。</li>
+<li>找到你之前生成的那个槽函数 <code>on_btn_test_clicked()</code>（如果你改了按钮名字，建议重新右键按钮点击“转到槽”来生成正确的函数名）。</li>
+<li>将函数体内的代码修改为：</li>
+</ol>
+<figure class="highlight c++"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">void</span> <span class="title">test::on_btn_test_clicked</span><span class="params">()</span></span></span><br><span class="line"><span class="function"></span>&#123;</span><br><span class="line">    <span class="comment">// 1. 从输入框（inputName）中获取用户输入的文本</span></span><br><span class="line">    QString name = ui-&gt;inputName-&gt;<span class="built_in">text</span>();</span><br><span class="line"></span><br><span class="line">    <span class="comment">// 2. 检查输入是否为空（基础逻辑判断）</span></span><br><span class="line">    <span class="keyword">if</span> (name.<span class="built_in">isEmpty</span>()) &#123;</span><br><span class="line">        ui-&gt;label-&gt;<span class="built_in">setText</span>(<span class="string">&quot;你还没输入名字呢！&quot;</span>);</span><br><span class="line">    &#125; <span class="keyword">else</span> &#123;</span><br><span class="line">        <span class="comment">// 3. 拼接字符串并显示在标签上</span></span><br><span class="line">        ui-&gt;label-&gt;<span class="built_in">setText</span>(<span class="string">&quot;你好，&quot;</span> + name + <span class="string">&quot;！欢迎来到 Qt 世界。&quot;</span>);</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<h4 id="第三步：理解背后的知识点"><a href="#第三步：理解背后的知识点" class="headerlink" title="第三步：理解背后的知识点"></a>第三步：理解背后的知识点</h4><p>在这个小演示中，你学到了三个非常重要的 Qt 概念：</p>
+<ol>
+<li><strong>QString（Qt 字符串类）：</strong> Qt 不常用 C++ 标准库的 <code>std::string</code>。<code>QString</code> 是 Qt 专门设计的，它支持强大的中文处理、拼接（用 <code>+</code> 号就行）和各种转换。它是你以后处理文字最常用的工具。</li>
+<li><strong>UI 指针（<code>ui-&gt;</code>）：</strong> 所有在 <code>.ui</code> 文件里创建的控件，在 <code>.cpp</code> 里都必须通过 <code>ui-&gt;</code> 这个指针来访问。<code>inputName</code> 和 <code>label</code> 都是它的成员。</li>
+<li><strong>属性访问（Getter 和 Setter）：</strong><ul>
+<li><code>text()</code>：这是一个 <strong>Getter</strong>，用来获取控件当前的文本。</li>
+<li><code>setText()</code>：这是一个 <strong>Setter</strong>，用来设置控件显示的文本。</li>
+<li>你会发现 Qt 的函数命名非常有规律，几乎所有的控件都有类似的函数。</li>
+</ul>
+</li>
+</ol>
+<h3 id="进阶一个小功能：尝试一边输入，label标签跟着变化"><a href="#进阶一个小功能：尝试一边输入，label标签跟着变化" class="headerlink" title="进阶一个小功能：尝试一边输入，label标签跟着变化"></a>进阶一个小功能：尝试一边输入，label标签跟着变化</h3><ol>
+<li>回到 <code>test.ui</code>，右键点击<strong>输入框</strong>（Line Edit）。 </li>
+<li>选择“转到槽…”，这次选择 <strong><code>textChanged(QString)</code></strong> 信号。</li>
+<li>在生成的函数里写：</li>
+</ol>
+<figure class="highlight c++"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">void</span> <span class="title">test::on_inputName_textChanged</span><span class="params">(<span class="type">const</span> QString &amp;arg1)</span> </span>&#123;</span><br><span class="line">    ui-&gt;label-&gt;<span class="built_in">setText</span>(<span class="string">&quot;实时预览：&quot;</span> + arg1);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<ol start="4">
+<li>你会发现，你每敲一个字符，标签都会瞬间同步更新！这就是 Qt 信号与槽的强大之处。</li>
+</ol>
+<p>欢迎来到本世界的尽头，相信你一定收获了许多，休息一下吧~&#x3D;￣ω￣&#x3D;</p>
+</div></div>
+        </div>
+    </article>
+</main>
+
+    </div>
+    <div data-reading-progress aria-hidden="true"></div>
+    <footer class="rupture-footer">
+        <span>&copy; 2026 nobody-lab</span>
+        
+        <a target="_blank" rel="noopener" href="https://github.com/for-nobody">GitHub</a>
+    </footer>
+</div>
+
+</div>
+<template id="glass-template">
+    
+<nav class="glass-navigation" data-region-nav="quiet" data-optic="compound" data-optic-id="primary-navigation"
+    data-optic-material="tinted-frosted" data-optic-work="bevel groove laminate" data-navigation-etch aria-label="主导航">
+    <span class="optic-base" data-optic-view aria-hidden="true"></span>
+    
+        <a href="/" data-optic="lens" data-optic-id="nav-home" data-optic-material="clear"
+            data-optic-work="bevel" data-optic-motion=".68" data-optical-entry="origin">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">首页</span>
+        </a>
+    
+        <a href="/about/" data-optic="prism" data-optic-id="nav-about" data-optic-material="flint"
+            data-optic-work="facet bevel" data-optic-motion=".68" data-optical-entry="observatory">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">关于我</span>
+        </a>
+    
+        <a href="/archives/" data-optic="slab" data-optic-id="nav-archive" data-optic-material="tinted-frosted"
+            data-optic-work="bevel laminate" data-optic-motion=".68" data-optical-entry="archive" aria-current="location">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">文章</span>
+        </a>
+    
+        <a href="/projects/" data-optic="polyhedral" data-optic-id="nav-projects" data-optic-material="dichroic"
+            data-optic-work="facet coat" data-optic-motion=".68" data-optical-entry="exhibition">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">项目</span>
+        </a>
+    
+</nav>
+
+<div data-reading-progress aria-hidden="true"></div>
+
+    <div class="optic-reading-ring" data-optic="ring" data-optic-id="reading-ring" data-optic-progress
+        role="progressbar" aria-label="阅读进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <span data-optic-view aria-hidden="true"></span>
+    </div>
+
+
+    <div class="region-field" data-region-field="quiet" data-background aria-hidden="true">
+        <canvas></canvas>
+    </div>
+
+
+<main class="scene-shell reading-main" data-scene="quiet">
+    <article class="reading-article">
+        <header class="scene-heading reading-heading" data-scene-anchor="reading-slab">
+            <a class="glass-action back-link" href="/archives/" data-optic="prism" data-optical-entry="archive">
+                <span class="optic-stone" data-optic-view aria-hidden="true"></span><span class="optic-caption">文章归档</span>
+            </a>
+            <h1>1. QT初识-第一个项目</h1>
+            <p class="post-meta"><time datetime="2026-01-28">2026-01-28</time></p>
+
+    <ul class="post-taxonomies" aria-label="分类">
+        
+            <li><a href="/categories/%E6%95%99%E7%A8%8B/">教程</a></li>
+        
+    </ul>
+
+    <ul class="post-taxonomies" aria-label="标签">
+        
+            <li><a href="/tags/Qt/">Qt</a></li>
+        
+    </ul>
+
+
+        </header>
+        
+        <div class="reading-space">
+            
+                <details class="reading-contents" data-reading-outline>
+                    <summary data-optic="slab" data-optic-material="opal">
+                        <span class="optic-stone" data-optic-view aria-hidden="true"></span><span class="optic-caption">目录</span>
+                    </summary>
+                    <nav aria-label="文章目录"><ol class="reading-toc"><li class="reading-toc-item reading-toc-level-2"><a class="reading-toc-link" href="#%E9%9B%B6-%E5%89%8D%E6%8F%90"><span class="reading-toc-text">零 前提</span></a><ol class="reading-toc-child"><li class="reading-toc-item reading-toc-level-3"><a class="reading-toc-link" href="#QT-UI%E7%9A%84%E5%88%86%E7%B1%BB"><span class="reading-toc-text">QT UI的分类</span></a></li><li class="reading-toc-item reading-toc-level-3"><a class="reading-toc-link" href="#%E4%BF%A1%E5%8F%B7%E4%B8%8E%E6%A7%BD-Signals-Slots"><span class="reading-toc-text">信号与槽 (Signals &amp; Slots)</span></a></li><li class="reading-toc-item reading-toc-level-3"><a class="reading-toc-link" href="#%E6%96%87%E4%BB%B6%E6%80%BB%E8%A7%88"><span class="reading-toc-text">文件总览</span></a><ol class="reading-toc-child"><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#CMakeLists-txt-%E6%96%BD%E5%B7%A5%E8%93%9D%E5%9B%BE"><span class="reading-toc-text">CMakeLists.txt (施工蓝图)</span></a></li><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#main-cpp-%E5%90%AF%E5%8A%A8%E5%BC%80%E5%85%B3"><span class="reading-toc-text">main.cpp (启动开关)</span></a></li><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#test-h-test-cpp-%E5%A4%A7%E8%84%91%E4%B8%8E%E9%80%BB%E8%BE%91"><span class="reading-toc-text">test.h &amp; test.cpp (大脑与逻辑)</span></a></li><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#test-ui-%E8%A7%86%E8%A7%89%E8%AE%BE%E8%AE%A1"><span class="reading-toc-text">test.ui (视觉设计)</span></a></li></ol></li></ol></li><li class="reading-toc-item reading-toc-level-2"><a class="reading-toc-link" href="#%E4%B8%80-%E5%88%9B%E5%BB%BA"><span class="reading-toc-text">一 创建</span></a><ol class="reading-toc-child"><li class="reading-toc-item reading-toc-level-3"><a class="reading-toc-link" href="#Step-1"><span class="reading-toc-text">Step 1:</span></a></li><li class="reading-toc-item reading-toc-level-3"><a class="reading-toc-link" href="#Step-2"><span class="reading-toc-text">Step 2:</span></a></li><li class="reading-toc-item reading-toc-level-3"><a class="reading-toc-link" href="#Step-3%EF%BC%9A"><span class="reading-toc-text">Step 3：</span></a><ol class="reading-toc-child"><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#detail%E9%80%89%E6%8B%A9%EF%BC%9A"><span class="reading-toc-text">detail选择：</span></a></li></ol></li><li class="reading-toc-item reading-toc-level-3"><a class="reading-toc-link" href="#Step-4%EF%BC%9A"><span class="reading-toc-text">Step 4：</span></a></li><li class="reading-toc-item reading-toc-level-3"><a class="reading-toc-link" href="#1-%E5%BA%94%E8%AF%A5%E5%8B%BE%E9%80%89%E5%93%AA%E4%B8%80%E4%B8%AA%EF%BC%9F"><span class="reading-toc-text">1. 应该勾选哪一个？</span></a></li><li class="reading-toc-item reading-toc-level-3"><a class="reading-toc-link" href="#2-%E7%8A%B6%E6%80%81%E5%9B%BE%E6%A0%87%E4%BB%A3%E8%A1%A8%E4%BB%80%E4%B9%88%EF%BC%9F"><span class="reading-toc-text">2. 状态图标代表什么？</span></a></li><li class="reading-toc-item reading-toc-level-3"><a class="reading-toc-link" href="#Step-5%EF%BC%9A"><span class="reading-toc-text">Step 5：</span></a></li></ol></li><li class="reading-toc-item reading-toc-level-2"><a class="reading-toc-link" href="#%E4%BA%8C-%E8%AE%BE%E8%AE%A1%EF%BC%9A%E7%82%B9%E5%87%BB%E6%8C%89%E9%92%AE%E4%BB%A5%E6%94%B9%E5%8F%98%E6%96%87%E5%AD%97%E5%86%85%E5%AE%B9"><span class="reading-toc-text">二 设计：点击按钮以改变文字内容</span></a><ol class="reading-toc-child"><li class="reading-toc-item reading-toc-level-3"><a class="reading-toc-link" href="#%E5%8A%A8%E6%89%8B%E5%AE%9E%E7%8E%B0%E7%AC%AC%E4%B8%80%E4%B8%AA%E5%8A%9F%E8%83%BD%EF%BC%9A%E7%82%B9%E5%87%BB%E6%8C%89%E9%92%AE%E5%BC%B9%E7%AA%97"><span class="reading-toc-text">动手实现第一个功能：点击按钮弹窗</span></a><ol class="reading-toc-child"><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#%E7%AC%AC%E4%B8%80%E6%AD%A5%EF%BC%9A%E8%AE%BE%E8%AE%A1-UI"><span class="reading-toc-text">第一步：设计 UI</span></a></li><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#%E7%AC%AC%E4%BA%8C%E6%AD%A5%EF%BC%9A%E5%85%B3%E8%81%94%E4%BF%A1%E5%8F%B7%E4%B8%8E%E6%A7%BD%EF%BC%88%E6%A0%B8%E5%BF%83%E6%AD%A5%E9%AA%A4%EF%BC%89"><span class="reading-toc-text">第二步：关联信号与槽（核心步骤）</span></a></li><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#%E7%AC%AC%E4%B8%89%E6%AD%A5%EF%BC%9A%E7%BC%96%E5%86%99%E9%80%BB%E8%BE%91"><span class="reading-toc-text">第三步：编写逻辑</span></a></li><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#%E7%AC%AC%E5%9B%9B%E6%AD%A5%EF%BC%9A%E8%BF%90%E8%A1%8C%E4%BD%A0%E7%9A%84%E9%A1%B9%E7%9B%AE"><span class="reading-toc-text">第四步：运行你的项目</span></a></li></ol></li><li class="reading-toc-item reading-toc-level-3"><a class="reading-toc-link" href="#%E5%B8%B8%E8%A7%81%E5%B0%8F%E9%97%AE%E9%A2%98"><span class="reading-toc-text">常见小问题</span></a></li><li class="reading-toc-item reading-toc-level-3"><a class="reading-toc-link" href="#%E5%86%99%E5%9C%A8%E4%B9%8B%E5%90%8E%EF%BC%9A"><span class="reading-toc-text">写在之后：</span></a><ol class="reading-toc-child"><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#%E6%A0%B8%E5%BF%83%E7%81%B5%E9%AD%82%EF%BC%9A%E4%BF%A1%E5%8F%B7%E4%B8%8E%E6%A7%BD-Signals-Slots"><span class="reading-toc-text">核心灵魂：信号与槽 (Signals &amp; Slots)</span></a></li><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#%E5%AF%B9%E8%B1%A1%E6%A0%91-Object-Tree"><span class="reading-toc-text">对象树 (Object Tree)</span></a></li><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#%E5%B8%83%E5%B1%80%E7%AE%A1%E7%90%86%E5%99%A8-Layouts"><span class="reading-toc-text">布局管理器 (Layouts)</span></a></li></ol></li></ol></li><li class="reading-toc-item reading-toc-level-2"><a class="reading-toc-link" href="#%E4%B8%89-%E8%AE%BE%E8%AE%A1-%E8%BE%93%E5%85%A5%E6%96%87%E6%9C%AC%E5%B9%B6%E7%82%B9%E5%87%BB%E6%8C%89%E9%92%AE%E4%BB%A5%E6%98%BE%E7%A4%BA%E8%BE%93%E5%85%A5%E5%86%85%E5%AE%B9"><span class="reading-toc-text">三 设计 输入文本并点击按钮以显示输入内容</span></a><ol class="reading-toc-child"><li class="reading-toc-item reading-toc-level-3"><a class="reading-toc-link" href="#%E4%B8%BA%E5%AE%83%E6%B7%BB%E5%8A%A0%E4%B8%80%E4%B8%AA%E5%8A%9F%E8%83%BD%EF%BC%9A%E8%AE%A9%E4%BD%A0%E8%BE%93%E5%85%A5%E4%B8%80%E6%AE%B5%E6%96%87%E6%9C%AC%EF%BC%8C%E6%8C%89%E4%B8%8B%E6%8C%89%E9%92%AE%EF%BC%8C%E5%9C%A8label%E6%A0%87%E7%AD%BE%E4%B8%8A%E6%98%BE%E7%A4%BA%E5%86%85%E5%AE%B9"><span class="reading-toc-text">为它添加一个功能：让你输入一段文本，按下按钮，在label标签上显示内容</span></a><ol class="reading-toc-child"><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#%E7%AC%AC%E4%B8%80%E6%AD%A5%EF%BC%9A%E5%9C%A8-UI-%E7%95%8C%E9%9D%A2%E6%B7%BB%E5%8A%A0%E8%BE%93%E5%85%A5%E6%A1%86"><span class="reading-toc-text">第一步：在 UI 界面添加输入框</span></a></li><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#%E7%AC%AC%E4%BA%8C%E6%AD%A5%EF%BC%9A%E7%BC%96%E5%86%99%E8%81%94%E5%8A%A8%E4%BB%A3%E7%A0%81"><span class="reading-toc-text">第二步：编写联动代码</span></a></li><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#%E7%AC%AC%E4%B8%89%E6%AD%A5%EF%BC%9A%E7%90%86%E8%A7%A3%E8%83%8C%E5%90%8E%E7%9A%84%E7%9F%A5%E8%AF%86%E7%82%B9"><span class="reading-toc-text">第三步：理解背后的知识点</span></a></li></ol></li><li class="reading-toc-item reading-toc-level-3"><a class="reading-toc-link" href="#%E8%BF%9B%E9%98%B6%E4%B8%80%E4%B8%AA%E5%B0%8F%E5%8A%9F%E8%83%BD%EF%BC%9A%E5%B0%9D%E8%AF%95%E4%B8%80%E8%BE%B9%E8%BE%93%E5%85%A5%EF%BC%8Clabel%E6%A0%87%E7%AD%BE%E8%B7%9F%E7%9D%80%E5%8F%98%E5%8C%96"><span class="reading-toc-text">进阶一个小功能：尝试一边输入，label标签跟着变化</span></a></li></ol></li></ol></nav>
+                </details>
+            
+            <div class="post-content reading-slab" data-prose-slot></div>
+        </div>
+    </article>
+</main>
+
+
+<footer class="glass-footer">
+    <p class="footer-copy">&copy; 2026 nobody-lab</p>
+    
+        <a class="glass-action" target="_blank" rel="noopener" href="https://github.com/for-nobody" data-optic="sphere" data-optic-id="footer-github">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span><span class="optic-caption">GitHub</span>
+        </a>
+    
+</footer>
+
+</template>
+
+
+</body>
+</html>

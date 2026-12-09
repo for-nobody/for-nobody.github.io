@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>文章 | nobody-lab</title>
+<meta name="description" content="nobody-lab 的 2026/2 文章归档。">
+<meta name="author" content="nobody-lab">
+<link rel="license" href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh">
+
+<link rel="canonical" href="https://lab.for-nobody.com/archives/2026/02/">
+<meta property="og:url" content="https://lab.for-nobody.com/archives/2026/02/">
+
+<meta property="og:title" content="文章 | nobody-lab">
+<meta property="og:description" content="nobody-lab 的 2026/2 文章归档。">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="zh_CN">
+
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="文章 | nobody-lab">
+<meta name="twitter:description" content="nobody-lab 的 2026/2 文章归档。">
+
+
+    <link rel="icon" href="/rupture/assets/favicon.ico" type="image/x-icon" sizes="16x16 32x32 48x48">
+    <link rel="icon" href="/rupture/assets/favicon-16.png" type="image/png" sizes="16x16">
+    <link rel="icon" href="/rupture/assets/favicon-32.png" type="image/png" sizes="32x32">
+    <link rel="icon" href="/rupture/assets/favicon.svg" type="image/svg+xml" sizes="any">
+    <link rel="stylesheet" href="/core/base.css">
+    <script data-glass="/glass/" data-rupture="/rupture/">
+(() => {
+    const documentRoot = document.documentElement;
+    const assets = { ...document.currentScript.dataset };
+    const key = 'nobody-lab-ui';
+    const legacyKey = 'nobody-lab-version';
+    const fallback = 'rupture';
+    const legacy = new Set(['v2', 'v3', 'acid']);
+    const valid = theme => theme === 'glass' || theme === fallback;
+    const domReady = new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
+
+    function readPreference(migrate = false) {
+        try {
+            const current = localStorage.getItem(key);
+            if (valid(current)) return current;
+            if (migrate && legacy.has(localStorage.getItem(legacyKey))) savePreference(fallback);
+            return fallback;
+        } catch {
+            return fallback;
+        }
+    }
+
+    function savePreference(theme) {
+        try {
+            localStorage.setItem(key, theme);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    const requested = readPreference(true);
+    
+    const currentTheme = () => document.getElementById('theme-root')?.dataset.activeTheme ?? requested;
+    window.nobodyLabTheme = Object.freeze({
+        get: currentTheme,
+        set(theme) {
+            if (!valid(theme) || !savePreference(theme)) return false;
+            if (theme !== currentTheme()) location.reload();
+            return true;
+        }
+    });
+
+    function refreshIfPreferenceChanged() {
+        if (requested !== readPreference()) location.reload();
+    }
+    window.addEventListener('pageshow', event => {
+        if (event.persisted) refreshIfPreferenceChanged();
+    });
+    window.addEventListener('storage', event => {
+        if ([key, legacyKey, null].includes(event.key)) refreshIfPreferenceChanged();
+    });
+
+    documentRoot.setAttribute('data-theme-pending', '');
+    function reveal() {
+        documentRoot.removeAttribute('data-theme-pending');
+        const root = document.getElementById('theme-root');
+        if (root) root.inert = false;
+    }
+    domReady.then(() => {
+        const root = document.getElementById('theme-root');
+        if (root && documentRoot.hasAttribute('data-theme-pending')) root.inert = true;
+    });
+    const failOpen = setTimeout(reveal, 3000);
+
+    async function load(theme, seconds) {
+        const directory = new URL(assets[theme], location.href);
+        const sheets = [document.createElement('link')];
+        const paths = ['theme.css'];
+        sheets[0].dataset.themeStyle = theme;
+        
+        const ready = sheets.map((sheet, index) => {
+            sheet.rel = 'stylesheet';
+            sheet.href = new URL(paths[index], directory);
+            const loaded = new Promise((resolve, reject) => {
+                sheet.onload = resolve;
+                sheet.onerror = reject;
+            });
+            document.head.append(sheet);
+            return loaded;
+        });
+        let timer;
+        try {
+            const [module] = await Promise.race([
+                Promise.all([import(new URL('theme.js', directory).href), ...ready, domReady]),
+                new Promise((_, reject) => { timer = setTimeout(reject, seconds * 1000); })
+            ]);
+            return { module, sheets };
+        } catch {
+            if (theme !== fallback) sheets.forEach(sheet => sheet.remove());
+            return null;
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    function mountGlass(root) {
+        const template = document.getElementById('glass-template');
+        if (!(template instanceof HTMLTemplateElement)) return false;
+        const shell = template.content.cloneNode(true);
+        const prose = root.querySelector('[data-prose]');
+        const slot = shell.querySelector('[data-prose-slot]');
+        if (!shell.querySelector('main') || !shell.querySelector('nav') || !shell.querySelector('footer') ||
+            Boolean(prose) !== Boolean(slot)) return false;
+        if (prose) slot.append(prose);
+        root.replaceChildren(shell);
+        root.dataset.activeTheme = 'glass';
+        const icons = document.head.querySelectorAll('link[rel="icon"]');
+        const icon = document.createElement('link');
+        icon.rel = 'icon';
+        icon.href = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f46e5'/><text x='50%25' y='55%25' text-anchor='middle' dy='.1em' font-size='18' fill='white' font-family='sans-serif' font-weight='bold'>n</text></svg>";
+        document.head.append(icon);
+        icons.forEach(link => link.remove());
+        return true;
+    }
+
+    async function start() {
+        let loaded = await load(requested, requested === fallback ? 2.5 : 1.7);
+        await domReady;
+        const root = document.getElementById('theme-root');
+        if (!root) return;
+        if (requested === 'glass' && !(loaded && mountGlass(root))) {
+            loaded?.sheets.forEach(sheet => sheet.remove());
+            loaded = await load(fallback, 1.1);
+        }
+        loaded?.module.initialize(root);
+        if (location.hash) {
+            const id = location.hash.slice(1);
+            const target = root.querySelector(':target') ||
+                [...root.querySelectorAll('[id]')].find(element => encodeURIComponent(element.id) === id || element.id === id);
+            target?.scrollIntoView({ behavior: 'instant' });
+        }
+    }
+
+    start().finally(() => {
+        clearTimeout(failOpen);
+        reveal();
+    });
+})();
+</script>
+
+    <noscript><link rel="stylesheet" href="/rupture/theme.css"></noscript>
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+<body class="page-articles">
+
+<div id="theme-root" data-active-theme="rupture">
+    <div class="rupture-shell" data-rupture-page="archive">
+    
+    <header class="rupture-header">
+        <a class="rupture-brand" href="/">nobody-lab</a>
+    </header>
+    <div class="rupture-chassis">
+        <nav class="rupture-navigation" aria-label="主导航">
+            
+                <a href="/">首页</a>
+            
+                <a href="/about/">关于我</a>
+            
+                <a href="/archives/" aria-current="location">文章</a>
+            
+                <a href="/projects/">项目</a>
+            
+        </nav>
+        <main class="rupture-archive" data-article-archive>
+    <header class="rupture-page-heading rupture-archive-heading" data-rupture-scene>
+        <div class="rupture-archive-art" data-background aria-hidden="true"></div>
+        <div class="rupture-fragments" data-background aria-hidden="true"></div>
+
+        <span class="rupture-entry" aria-hidden="true">
+    <span class="rupture-entry-cut"></span>
+    <span class="rupture-recovery"></span>
+</span>
+
+        <h1>2026 / 2</h1>
+        <a href="/archives/">查看所有文章 <span aria-hidden="true">↗</span></a>
+    </header>
+    
+        <section data-archive-tree aria-label="树状文章分类" hidden>
+            
+                <div data-archive-branch data-category="tech">
+                    <button type="button" data-tree-toggle data-category="tech" aria-expanded="false" aria-controls="branch-tech">技术</button>
+                    <div id="branch-tech" hidden>
+                        
+                        <p>本页暂无技术文章。</p>
+                    </div>
+                </div>
+            
+                <div data-archive-branch data-category="life">
+                    <button type="button" data-tree-toggle data-category="life" aria-expanded="false" aria-controls="branch-life">生活</button>
+                    <div id="branch-life" hidden>
+                        
+                        <p>本页暂无生活文章。</p>
+                    </div>
+                </div>
+            
+                <div data-archive-branch data-category="thought">
+                    <button type="button" data-tree-toggle data-category="thought" aria-expanded="false" aria-controls="branch-thought">思考</button>
+                    <div id="branch-thought" hidden>
+                        
+                        <p>本页暂无思考文章。</p>
+                    </div>
+                </div>
+            
+                <div data-archive-branch data-category="tutorial">
+                    <button type="button" data-tree-toggle data-category="tutorial" aria-expanded="false" aria-controls="branch-tutorial">教程</button>
+                    <div id="branch-tutorial" hidden>
+                        
+                        
+                            <ul>
+                                
+                                    <li><a href="/2026/02/03/qt-06-media-resources/">6. 添加媒体文件</a> <time datetime="2026-02-03">2026-02-03</time></li>
+                                
+                                    <li><a href="/2026/02/02/qt-05-persistence/">5. 数据持久化</a> <time datetime="2026-02-02">2026-02-02</time></li>
+                                
+                            </ul>
+                        
+                    </div>
+                </div>
+            
+        </section>
+        <div data-archive-filters role="group" aria-label="筛选本页文章" hidden>
+            
+                <button type="button" data-filter="all" aria-controls="article-index" aria-pressed="true">全部</button>
+            
+                <button type="button" data-filter="tech" aria-controls="article-index" aria-pressed="false">技术</button>
+            
+                <button type="button" data-filter="life" aria-controls="article-index" aria-pressed="false">生活</button>
+            
+                <button type="button" data-filter="thought" aria-controls="article-index" aria-pressed="false">思考</button>
+            
+                <button type="button" data-filter="tutorial" aria-controls="article-index" aria-pressed="false">教程</button>
+            
+                <button type="button" data-filter="other" aria-controls="article-index" aria-pressed="false">其他 / 未分类</button>
+            
+        </div>
+        <p role="status" data-filter-empty hidden>本页没有符合此分类的文章。</p>
+        <div class="rupture-index" id="article-index">
+            
+                <article data-archive-item data-category="tutorial">
+                    <div class="rupture-entry-meta">
+                        <time datetime="2026-02-03">2026-02-03</time>
+                        <span>教程</span>
+                    </div>
+                    <div class="rupture-entry-content">
+                        <h2><a href="/2026/02/03/qt-06-media-resources/">6. 添加媒体文件 <span aria-hidden="true">↗</span></a></h2>
+                        <p>在 Qt 中显示图片，最常用的控件其实是 QLabel（没错，就是你用来显示文字的那个）。 但是，这里有一个关键点：不要直接写图片在硬盘上的绝对路径（比如 C:\User\Desktop\1.png），因为当你把 .exe 发给别人时，他的电脑上没有这个路径。 我们要学习使用 Qt 资源系统 (.q…</p>
+                        
+                            <ul class="rupture-entry-tags" aria-label="标签">
+                                
+                                    <li><a href="/tags/Qt/">Qt</a></li>
+                                
+                            </ul>
+                        
+                    </div>
+                </article>
+            
+                <article data-archive-item data-category="tutorial">
+                    <div class="rupture-entry-meta">
+                        <time datetime="2026-02-02">2026-02-02</time>
+                        <span>教程</span>
+                    </div>
+                    <div class="rupture-entry-content">
+                        <h2><a href="/2026/02/02/qt-05-persistence/">5. 数据持久化 <span aria-hidden="true">↗</span></a></h2>
+                        <p>让程序记住用户输入的信息，最简单高效的方法就是使用 QSettings。它会自动处理 Windows 上的注册表或 Linux 上的 .conf 文件。 1. 核心逻辑 写数据： 当用户点击按钮或关闭窗口时，把信息存入。 读数据： 当窗口初始化（构造函数）时，把信息读出来填回 UI。 2. 代码实现…</p>
+                        
+                            <ul class="rupture-entry-tags" aria-label="标签">
+                                
+                                    <li><a href="/tags/Qt/">Qt</a></li>
+                                
+                            </ul>
+                        
+                    </div>
+                </article>
+            
+        </div>
+    
+    
+
+</main>
+
+    </div>
+    <div data-reading-progress aria-hidden="true"></div>
+    <footer class="rupture-footer">
+        <span>&copy; 2026 nobody-lab</span>
+        <button type="button" data-pause-ambient aria-pressed="false" hidden>暂停装饰动效</button>
+        <a target="_blank" rel="noopener" href="https://github.com/for-nobody">GitHub</a>
+    </footer>
+</div>
+
+</div>
+<template id="glass-template">
+    
+<nav class="glass-navigation" data-region-nav="archive" data-optic="compound" data-optic-id="primary-navigation"
+    data-optic-material="tinted-frosted" data-optic-work="bevel groove laminate" data-navigation-etch aria-label="主导航">
+    <span class="optic-base" data-optic-view aria-hidden="true"></span>
+    
+        <a href="/" data-optic="lens" data-optic-id="nav-home" data-optic-material="clear"
+            data-optic-work="bevel" data-optic-motion=".68" data-optical-entry="origin">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">首页</span>
+        </a>
+    
+        <a href="/about/" data-optic="prism" data-optic-id="nav-about" data-optic-material="flint"
+            data-optic-work="facet bevel" data-optic-motion=".68" data-optical-entry="observatory">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">关于我</span>
+        </a>
+    
+        <a href="/archives/" data-optic="slab" data-optic-id="nav-archive" data-optic-material="tinted-frosted"
+            data-optic-work="bevel laminate" data-optic-motion=".68" data-optical-entry="archive" aria-current="location">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">文章</span>
+        </a>
+    
+        <a href="/projects/" data-optic="polyhedral" data-optic-id="nav-projects" data-optic-material="dichroic"
+            data-optic-work="facet coat" data-optic-motion=".68" data-optical-entry="exhibition">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">项目</span>
+        </a>
+    
+</nav>
+
+<div data-reading-progress aria-hidden="true"></div>
+
+
+    <div class="region-field" data-region-field="archive" data-background aria-hidden="true">
+        <canvas></canvas>
+    </div>
+
+
+
+<main class="scene-shell articles-main" data-scene="archive" data-article-archive>
+    <header class="scene-heading archive-heading" data-scene-anchor="archive-prism">
+        <h1>2026 / 2</h1>
+        
+            <a class="back-link" href="/archives/">查看所有文章</a>
+        
+    </header>
+
+    
+        <section class="archive-tree" data-archive-tree id="articlesTree" aria-label="树状文章分类" hidden>
+            
+                <div class="tree-category" data-archive-branch data-category="tech">
+                    <button type="button" class="glass-action" data-tree-toggle data-category="tech" data-optic="prism"
+                        data-optic-motion=".56" aria-expanded="false" aria-controls="droplet-tech">
+                        <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+                        <span class="optic-caption">技术</span>
+                    </button>
+                    <div class="archive-branch-panel" id="droplet-tech" hidden>
+                        
+                        
+                            <p>本页暂无技术文章。</p>
+                        
+                    </div>
+                </div>
+            
+                <div class="tree-category" data-archive-branch data-category="life">
+                    <button type="button" class="glass-action" data-tree-toggle data-category="life" data-optic="prism"
+                        data-optic-motion=".56" aria-expanded="false" aria-controls="droplet-life">
+                        <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+                        <span class="optic-caption">生活</span>
+                    </button>
+                    <div class="archive-branch-panel" id="droplet-life" hidden>
+                        
+                        
+                            <p>本页暂无生活文章。</p>
+                        
+                    </div>
+                </div>
+            
+                <div class="tree-category" data-archive-branch data-category="thought">
+                    <button type="button" class="glass-action" data-tree-toggle data-category="thought" data-optic="prism"
+                        data-optic-motion=".56" aria-expanded="false" aria-controls="droplet-thought">
+                        <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+                        <span class="optic-caption">思考</span>
+                    </button>
+                    <div class="archive-branch-panel" id="droplet-thought" hidden>
+                        
+                        
+                            <p>本页暂无思考文章。</p>
+                        
+                    </div>
+                </div>
+            
+                <div class="tree-category" data-archive-branch data-category="tutorial">
+                    <button type="button" class="glass-action" data-tree-toggle data-category="tutorial" data-optic="prism"
+                        data-optic-motion=".56" aria-expanded="false" aria-controls="droplet-tutorial">
+                        <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+                        <span class="optic-caption">教程</span>
+                    </button>
+                    <div class="archive-branch-panel" id="droplet-tutorial" hidden>
+                        
+                        
+                            <ul>
+                                
+                                    <li>
+                                        <a href="/2026/02/03/qt-06-media-resources/" data-optical-entry="quiet">6. 添加媒体文件</a>
+                                        <time datetime="2026-02-03">2026-02-03</time>
+                                    </li>
+                                
+                                    <li>
+                                        <a href="/2026/02/02/qt-05-persistence/" data-optical-entry="quiet">5. 数据持久化</a>
+                                        <time datetime="2026-02-02">2026-02-02</time>
+                                    </li>
+                                
+                            </ul>
+                        
+                    </div>
+                </div>
+            
+        </section>
+
+        <div class="archive-filters" data-archive-filters role="group" aria-label="筛选本页文章" hidden>
+            
+                <button type="button" class="glass-action" data-optic="slab" data-optic-material="tinted-frosted" data-optic-motion=".45"
+                    data-filter="all" aria-controls="articleCards" aria-pressed="true">
+                    <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+                    <span class="optic-caption">全部</span>
+                </button>
+            
+                <button type="button" class="glass-action" data-optic="slab" data-optic-material="tinted-frosted" data-optic-motion=".45"
+                    data-filter="tech" aria-controls="articleCards" aria-pressed="false">
+                    <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+                    <span class="optic-caption">技术</span>
+                </button>
+            
+                <button type="button" class="glass-action" data-optic="slab" data-optic-material="tinted-frosted" data-optic-motion=".45"
+                    data-filter="life" aria-controls="articleCards" aria-pressed="false">
+                    <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+                    <span class="optic-caption">生活</span>
+                </button>
+            
+                <button type="button" class="glass-action" data-optic="slab" data-optic-material="tinted-frosted" data-optic-motion=".45"
+                    data-filter="thought" aria-controls="articleCards" aria-pressed="false">
+                    <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+                    <span class="optic-caption">思考</span>
+                </button>
+            
+                <button type="button" class="glass-action" data-optic="slab" data-optic-material="tinted-frosted" data-optic-motion=".45"
+                    data-filter="tutorial" aria-controls="articleCards" aria-pressed="false">
+                    <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+                    <span class="optic-caption">教程</span>
+                </button>
+            
+                <button type="button" class="glass-action" data-optic="slab" data-optic-material="tinted-frosted" data-optic-motion=".45"
+                    data-filter="other" aria-controls="articleCards" aria-pressed="false">
+                    <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+                    <span class="optic-caption">其他 / 未分类</span>
+                </button>
+            
+        </div>
+        <p class="scene-empty" role="status" data-filter-empty hidden>本页没有符合此分类的文章。</p>
+
+        <div class="archive-slices" id="articleCards">
+            
+                <article data-archive-item class="archive-slice" data-layer="0" data-category="tutorial"
+                    data-scene-anchor="archive-slab" data-optic="slab" data-optic-material="clear"
+                    data-optic-work="bevel laminate coat">
+                    <span class="slice-optic" data-optic-view aria-hidden="true"></span>
+                    <time datetime="2026-02-03">2026-02-03</time>
+                    <div class="slice-body">
+                        <h2><a href="/2026/02/03/qt-06-media-resources/" data-optical-entry="quiet">6. 添加媒体文件</a></h2>
+                        <p class="slice-taxonomy">教程
+                            · Qt</p>
+                        <p class="slice-summary">在 Qt 中显示图片，最常用的控件其实是 QLabel（没错，就是你用来显示文字的那个）。 但是，这里有一个关键点：不要直接写图片在硬盘上的绝对路径（比如 C:\User\Desktop\1.png），因为当你把 .exe 发给别人时，他的电脑上没有这个路径。 我们要学习使用 Qt 资源系统 (.q…</p>
+                        <a class="slice-more" href="/2026/02/03/qt-06-media-resources/" data-optical-entry="quiet" aria-label="阅读全文：6. 添加媒体文件">阅读全文 <span aria-hidden="true">↗</span></a>
+                    </div>
+                </article>
+            
+                <article data-archive-item class="archive-slice" data-layer="1" data-category="tutorial"
+                    data-scene-anchor="archive-slab" data-optic="slab" data-optic-material="tinted"
+                    data-optic-work="bevel laminate coat">
+                    <span class="slice-optic" data-optic-view aria-hidden="true"></span>
+                    <time datetime="2026-02-02">2026-02-02</time>
+                    <div class="slice-body">
+                        <h2><a href="/2026/02/02/qt-05-persistence/" data-optical-entry="quiet">5. 数据持久化</a></h2>
+                        <p class="slice-taxonomy">教程
+                            · Qt</p>
+                        <p class="slice-summary">让程序记住用户输入的信息，最简单高效的方法就是使用 QSettings。它会自动处理 Windows 上的注册表或 Linux 上的 .conf 文件。 1. 核心逻辑 写数据： 当用户点击按钮或关闭窗口时，把信息存入。 读数据： 当窗口初始化（构造函数）时，把信息读出来填回 UI。 2. 代码实现…</p>
+                        <a class="slice-more" href="/2026/02/02/qt-05-persistence/" data-optical-entry="quiet" aria-label="阅读全文：5. 数据持久化">阅读全文 <span aria-hidden="true">↗</span></a>
+                    </div>
+                </article>
+            
+        </div>
+    
+
+    
+
+</main>
+
+
+<footer class="glass-footer">
+    <p class="footer-copy">&copy; 2026 nobody-lab</p>
+    
+        <a class="glass-action" target="_blank" rel="noopener" href="https://github.com/for-nobody" data-optic="sphere" data-optic-id="footer-github">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span><span class="optic-caption">GitHub</span>
+        </a>
+    
+</footer>
+
+</template>
+
+
+</body>
+</html>

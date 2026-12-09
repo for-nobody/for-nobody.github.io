@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>5. 数据持久化 | nobody-lab</title>
+<meta name="description" content="让程序记住用户输入的信息，最简单高效的方法就是使用 QSettings。它会自动处理 Windows 上的注册表或 Linux 上的 .conf 文件。 1. 核心逻辑 写数据： 当用户点击按钮或关闭窗口时，把信息存入。 读数据： 当窗口初始化（构造函数）时，把信息读出来填回 UI。 2. 代码实现 假设我们要记住用户…">
+<meta name="author" content="nobody-lab">
+<link rel="license" href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh">
+
+<link rel="canonical" href="https://lab.for-nobody.com/2026/02/02/qt-05-persistence/">
+<meta property="og:url" content="https://lab.for-nobody.com/2026/02/02/qt-05-persistence/">
+
+<meta property="og:title" content="5. 数据持久化 | nobody-lab">
+<meta property="og:description" content="让程序记住用户输入的信息，最简单高效的方法就是使用 QSettings。它会自动处理 Windows 上的注册表或 Linux 上的 .conf 文件。 1. 核心逻辑 写数据： 当用户点击按钮或关闭窗口时，把信息存入。 读数据： 当窗口初始化（构造函数）时，把信息读出来填回 UI。 2. 代码实现 假设我们要记住用户…">
+<meta property="og:type" content="article">
+<meta property="og:locale" content="zh_CN">
+
+<meta property="article:published_time" content="2026-02-01T18:05:00.000Z">
+
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="5. 数据持久化 | nobody-lab">
+<meta name="twitter:description" content="让程序记住用户输入的信息，最简单高效的方法就是使用 QSettings。它会自动处理 Windows 上的注册表或 Linux 上的 .conf 文件。 1. 核心逻辑 写数据： 当用户点击按钮或关闭窗口时，把信息存入。 读数据： 当窗口初始化（构造函数）时，把信息读出来填回 UI。 2. 代码实现 假设我们要记住用户…">
+
+
+    <link rel="icon" href="/rupture/assets/favicon.ico" type="image/x-icon" sizes="16x16 32x32 48x48">
+    <link rel="icon" href="/rupture/assets/favicon-16.png" type="image/png" sizes="16x16">
+    <link rel="icon" href="/rupture/assets/favicon-32.png" type="image/png" sizes="32x32">
+    <link rel="icon" href="/rupture/assets/favicon.svg" type="image/svg+xml" sizes="any">
+    <link rel="stylesheet" href="/core/base.css">
+    <script data-glass="/glass/" data-rupture="/rupture/">
+(() => {
+    const documentRoot = document.documentElement;
+    const assets = { ...document.currentScript.dataset };
+    const key = 'nobody-lab-ui';
+    const legacyKey = 'nobody-lab-version';
+    const fallback = 'rupture';
+    const legacy = new Set(['v2', 'v3', 'acid']);
+    const valid = theme => theme === 'glass' || theme === fallback;
+    const domReady = new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
+
+    function readPreference(migrate = false) {
+        try {
+            const current = localStorage.getItem(key);
+            if (valid(current)) return current;
+            if (migrate && legacy.has(localStorage.getItem(legacyKey))) savePreference(fallback);
+            return fallback;
+        } catch {
+            return fallback;
+        }
+    }
+
+    function savePreference(theme) {
+        try {
+            localStorage.setItem(key, theme);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    const requested = readPreference(true);
+    
+    const currentTheme = () => document.getElementById('theme-root')?.dataset.activeTheme ?? requested;
+    window.nobodyLabTheme = Object.freeze({
+        get: currentTheme,
+        set(theme) {
+            if (!valid(theme) || !savePreference(theme)) return false;
+            if (theme !== currentTheme()) location.reload();
+            return true;
+        }
+    });
+
+    function refreshIfPreferenceChanged() {
+        if (requested !== readPreference()) location.reload();
+    }
+    window.addEventListener('pageshow', event => {
+        if (event.persisted) refreshIfPreferenceChanged();
+    });
+    window.addEventListener('storage', event => {
+        if ([key, legacyKey, null].includes(event.key)) refreshIfPreferenceChanged();
+    });
+
+    documentRoot.setAttribute('data-theme-pending', '');
+    function reveal() {
+        documentRoot.removeAttribute('data-theme-pending');
+        const root = document.getElementById('theme-root');
+        if (root) root.inert = false;
+    }
+    domReady.then(() => {
+        const root = document.getElementById('theme-root');
+        if (root && documentRoot.hasAttribute('data-theme-pending')) root.inert = true;
+    });
+    const failOpen = setTimeout(reveal, 3000);
+
+    async function load(theme, seconds) {
+        const directory = new URL(assets[theme], location.href);
+        const sheets = [document.createElement('link')];
+        const paths = ['theme.css'];
+        sheets[0].dataset.themeStyle = theme;
+        
+        const ready = sheets.map((sheet, index) => {
+            sheet.rel = 'stylesheet';
+            sheet.href = new URL(paths[index], directory);
+            const loaded = new Promise((resolve, reject) => {
+                sheet.onload = resolve;
+                sheet.onerror = reject;
+            });
+            document.head.append(sheet);
+            return loaded;
+        });
+        let timer;
+        try {
+            const [module] = await Promise.race([
+                Promise.all([import(new URL('theme.js', directory).href), ...ready, domReady]),
+                new Promise((_, reject) => { timer = setTimeout(reject, seconds * 1000); })
+            ]);
+            return { module, sheets };
+        } catch {
+            if (theme !== fallback) sheets.forEach(sheet => sheet.remove());
+            return null;
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    function mountGlass(root) {
+        const template = document.getElementById('glass-template');
+        if (!(template instanceof HTMLTemplateElement)) return false;
+        const shell = template.content.cloneNode(true);
+        const prose = root.querySelector('[data-prose]');
+        const slot = shell.querySelector('[data-prose-slot]');
+        if (!shell.querySelector('main') || !shell.querySelector('nav') || !shell.querySelector('footer') ||
+            Boolean(prose) !== Boolean(slot)) return false;
+        if (prose) slot.append(prose);
+        root.replaceChildren(shell);
+        root.dataset.activeTheme = 'glass';
+        const icons = document.head.querySelectorAll('link[rel="icon"]');
+        const icon = document.createElement('link');
+        icon.rel = 'icon';
+        icon.href = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f46e5'/><text x='50%25' y='55%25' text-anchor='middle' dy='.1em' font-size='18' fill='white' font-family='sans-serif' font-weight='bold'>n</text></svg>";
+        document.head.append(icon);
+        icons.forEach(link => link.remove());
+        return true;
+    }
+
+    async function start() {
+        let loaded = await load(requested, requested === fallback ? 2.5 : 1.7);
+        await domReady;
+        const root = document.getElementById('theme-root');
+        if (!root) return;
+        if (requested === 'glass' && !(loaded && mountGlass(root))) {
+            loaded?.sheets.forEach(sheet => sheet.remove());
+            loaded = await load(fallback, 1.1);
+        }
+        loaded?.module.initialize(root);
+        if (location.hash) {
+            const id = location.hash.slice(1);
+            const target = root.querySelector(':target') ||
+                [...root.querySelectorAll('[id]')].find(element => encodeURIComponent(element.id) === id || element.id === id);
+            target?.scrollIntoView({ behavior: 'instant' });
+        }
+    }
+
+    start().finally(() => {
+        clearTimeout(failOpen);
+        reveal();
+    });
+})();
+</script>
+
+    <noscript><link rel="stylesheet" href="/rupture/theme.css"></noscript>
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+<body class="page-articles">
+
+<div id="theme-root" data-active-theme="rupture">
+    <div class="rupture-shell" data-rupture-page="post">
+    
+    <header class="rupture-header">
+        <a class="rupture-brand" href="/">nobody-lab</a>
+    </header>
+    <div class="rupture-chassis">
+        <nav class="rupture-navigation" aria-label="主导航">
+            
+                <a href="/">首页</a>
+            
+                <a href="/about/">关于我</a>
+            
+                <a href="/archives/" aria-current="location">文章</a>
+            
+                <a href="/projects/">项目</a>
+            
+        </nav>
+        <main class="rupture-post">
+    <article>
+        <header class="rupture-post-heading">
+            <a class="rupture-back" href="/archives/"><span aria-hidden="true">↖</span> 文章归档</a>
+            <h1>5. 数据持久化</h1>
+            <p class="post-meta"><time datetime="2026-02-02">2026-02-02</time></p>
+
+    <ul class="post-taxonomies" aria-label="分类">
+        
+            <li><a href="/categories/%E6%95%99%E7%A8%8B/">教程</a></li>
+        
+    </ul>
+
+    <ul class="post-taxonomies" aria-label="标签">
+        
+            <li><a href="/tags/Qt/">Qt</a></li>
+        
+    </ul>
+
+
+        </header>
+        
+        <div class="rupture-reading">
+            
+                <details class="rupture-contents" data-reading-outline>
+                    <summary>目录</summary>
+                    <nav aria-label="文章目录"><ol class="rupture-toc"><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#1-%E6%A0%B8%E5%BF%83%E9%80%BB%E8%BE%91"><span class="rupture-toc-text">1. 核心逻辑</span></a></li><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#2-%E4%BB%A3%E7%A0%81%E5%AE%9E%E7%8E%B0"><span class="rupture-toc-text">2. 代码实现</span></a></li><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#3-%E5%8E%9F%E7%90%86-%E5%AE%83%E6%98%AF%E6%80%8E%E4%B9%88%E5%B7%A5%E4%BD%9C%E7%9A%84%EF%BC%9F"><span class="rupture-toc-text">3. 原理-它是怎么工作的？</span></a></li><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#4-%E4%BE%8B%E5%AD%90-%E8%AE%A9%E7%A8%8B%E5%BA%8F%E8%87%AA%E5%8A%A8%E8%AE%B0%E4%BD%8F%E7%AA%97%E5%8F%A3%E5%A4%A7%E5%B0%8F"><span class="rupture-toc-text">4. 例子-让程序自动记住窗口大小</span></a></li><li class="rupture-toc-item rupture-toc-level-4"><a class="rupture-toc-link" href="#5-%E4%BE%8B%E5%AD%90-%E8%AE%A9%E7%A8%8B%E5%BA%8F%E8%AE%B0%E4%BD%8F%E7%AA%97%E5%8F%A3%E7%9A%84%E4%BD%8D%E7%BD%AE-Position-Persistence"><span class="rupture-toc-text">5. 例子-让程序记住窗口的位置 (Position Persistence)</span></a></li></ol></nav>
+                </details>
+            
+            <div class="post-content" data-prose-slot><div data-prose><p>让程序记住用户输入的信息，最简单高效的方法就是使用 <code>QSettings</code>。它会自动处理 Windows 上的注册表或 Linux 上的 <code>.conf</code> 文件。</p>
+<h4 id="1-核心逻辑"><a href="#1-核心逻辑" class="headerlink" title="1. 核心逻辑"></a>1. 核心逻辑</h4><ul>
+<li><strong>写数据：</strong> 当用户点击按钮或关闭窗口时，把信息存入。</li>
+<li><strong>读数据：</strong> 当窗口初始化（构造函数）时，把信息读出来填回 UI。</li>
+</ul>
+<h4 id="2-代码实现"><a href="#2-代码实现" class="headerlink" title="2. 代码实现"></a>2. 代码实现</h4><p>假设我们要记住用户在 <code>inputName</code> 里输入的文字。<br>首先，我们需要在<code>test.cpp</code>中添加头文件：<code>#include &lt;QSettings&gt;</code>。<br><strong>在 <code>test.cpp</code> 的构造函数中（读取数据）：</strong></p>
+<figure class="highlight c++"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line">test::<span class="built_in">test</span>(QWidget *parent) : <span class="built_in">QWidget</span>(parent), <span class="built_in">ui</span>(<span class="keyword">new</span> Ui::test) &#123;</span><br><span class="line">    ui-&gt;<span class="built_in">setupUi</span>(<span class="keyword">this</span>);</span><br><span class="line"></span><br><span class="line">    <span class="comment">// 1. 创建对象 (公司名, 软件名)</span></span><br><span class="line">    <span class="function">QSettings <span class="title">settings</span><span class="params">(<span class="string">&quot;MyCompany&quot;</span>, <span class="string">&quot;MyQtApp&quot;</span>)</span></span>;</span><br><span class="line"></span><br><span class="line">    <span class="comment">// 2. 读取键值为 &quot;userName&quot; 的数据，如果没有，默认为空字符串</span></span><br><span class="line">    QString savedName = settings.<span class="built_in">value</span>(<span class="string">&quot;userName&quot;</span>, <span class="string">&quot;&quot;</span>).<span class="built_in">toString</span>();</span><br><span class="line"></span><br><span class="line">    <span class="comment">// 3. 把读到的内容填回输入框</span></span><br><span class="line">    ui-&gt;inputName-&gt;<span class="built_in">setText</span>(savedName);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p>对于此代码的解释：</p>
+<ol>
+<li><code>QSettings settings(&quot;MyCompany&quot;, &quot;MyQtApp&quot;);</code><br> 这行代码是在<strong>创建一个“访问权限”</strong>。<ul>
+<li><strong>为什么要传两个字符串？</strong> 这相当于告诉操作系统：“我要在你的存储区域开辟一个小仓库，这个仓库属于 <strong>MyCompany（公司&#x2F;开发者名）</strong> 旗下的 <strong>MyQtApp（软件名）</strong>。”</li>
+<li><strong>它存哪了？</strong><ul>
+<li>在 <strong>Windows</strong> 上，它会去操作系统的<strong>注册表</strong>里开个房（路径通常是 <code>HKEY_CURRENT_USER\Software\MyCompany\MyQtApp</code>）。</li>
+<li>在 <strong>macOS&#x2F;Linux</strong> 上，它会生成一个 <strong>.ini</strong> 或 <strong>.conf</strong> 的配置文件。</li>
+</ul>
+</li>
+<li><strong>每次都要创建吗？</strong> 是的。它并不占资源，它只是一个“接口”。只要这两个名字不变，你无论在程序的哪个窗口调用它，访问的都是同一个“仓库”。</li>
+</ul>
+</li>
+<li><code>settings.value(&quot;userName&quot;, &quot;&quot;)</code><br> 这行代码是在<strong>寻找具体的资料</strong>。<ul>
+<li><strong><code>&quot;userName&quot;</code> (键&#x2F;Key)：</strong> 这是你给资料起的“标签”。你想存名字，就叫它 <code>userName</code>；想存音量，可以叫 <code>volume</code>。</li>
+<li><strong><code>&quot;&quot;</code> (默认值)：</strong> 这是一个“保底机制”**。<ul>
+<li><strong>如果是第一次运行程序</strong>，仓库里根本没有 <code>userName</code> 这个东西。</li>
+<li>为了防止程序崩溃，<code>value</code> 函数会返回你设定的这个默认值（这里是空字符串 <code>&quot;&quot;</code>）。</li>
+</ul>
+</li>
+</ul>
+</li>
+<li>最关键的 <code>.toString()</code> 是什么意思？<br> 这是初学者最容易困惑的地方。在 Qt 中，<code>QSettings::value()</code> 返回的不是字符串，也不是整数，而是一种特殊类型：<strong><code>QVariant</code></strong>。<ul>
+<li><strong>为什么要用 QVariant？</strong><br>  因为 <code>QSettings</code> 就像一个<strong>万能储物盒</strong>，它不知道你存进去的是什么：<ul>
+<li>你可能存了一个名字（字符串）。</li>
+<li>你可能存了一个年龄（整数）。</li>
+<li>你可能存了一个颜色（QColor）。<br>  <strong><code>QVariant</code> 是一个“包装箱”</strong>，它把这些不同类型的数据包起来，方便统一管理。</li>
+</ul>
+</li>
+<li><strong><code>.toString()</code> 的作用：</strong><br>  当你从储物盒里拿出 <code>QVariant</code> 包装箱时，编译器并不知道里面是什么。如果你直接把它赋值给 <code>QString</code>，编译器会报错。<br>  <strong><code>.toString()</code></strong> 就是在拆箱。它告诉程序：“<strong>我知道这里面是一个字符串，请把它转换成 QString 给我。</strong>”<blockquote>
+<p>如果不写<code>.toString()</code>，那么编译器会报错“类型不匹配”错误：<code>test.cpp:16: error: No viable conversion from &#39;QVariant&#39; to &#39;QString&#39;</code></p>
+</blockquote>
+</li>
+</ul>
+</li>
+<li>举一反三<br> 如果你存的是一个整数（比如窗口的宽度），你会这么写：</li>
+</ol>
+<figure class="highlight c++"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 存储一个数字</span></span><br><span class="line">settings.<span class="built_in">setValue</span>(<span class="string">&quot;width&quot;</span>, <span class="number">800</span>);</span><br><span class="line"></span><br><span class="line"><span class="comment">// 读取一个数字</span></span><br><span class="line"><span class="type">int</span> w = settings.<span class="built_in">value</span>(<span class="string">&quot;width&quot;</span>, <span class="number">600</span>).<span class="built_in">toInt</span>(); <span class="comment">// 注意：这里用的是 .toInt()</span></span><br></pre></td></tr></table></figure>
+<ol start="5">
+<li>总结<ul>
+<li><strong><code>QSettings</code></strong>：找到仓库。</li>
+<li><strong><code>value</code></strong>：根据标签拿出一个“未知的包装盒”。</li>
+<li><strong><code>.toString()</code></strong>：拆开包装盒，把里面的东西当成字符串拿出来。<br><strong>在点击按钮或某个特定时机（保存数据）：</strong></li>
+</ul>
+</li>
+</ol>
+<figure class="highlight c++"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">void</span> <span class="title">test::on_btn_test_clicked</span><span class="params">()</span> </span>&#123;</span><br><span class="line">    <span class="comment">// ... 原有的逻辑 ...</span></span><br><span class="line"></span><br><span class="line">    <span class="comment">// 1. 创建对象</span></span><br><span class="line">    <span class="function">QSettings <span class="title">settings</span><span class="params">(<span class="string">&quot;MyCompany&quot;</span>, <span class="string">&quot;MyQtApp&quot;</span>)</span></span>;</span><br><span class="line"></span><br><span class="line">    <span class="comment">// 2. 将当前输入框的内容保存到 &quot;userName&quot; 这个键里</span></span><br><span class="line">    settings.<span class="built_in">setValue</span>(<span class="string">&quot;userName&quot;</span>, ui-&gt;inputName-&gt;<span class="built_in">text</span>());</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<h4 id="3-原理-它是怎么工作的？"><a href="#3-原理-它是怎么工作的？" class="headerlink" title="3. 原理-它是怎么工作的？"></a>3. 原理-它是怎么工作的？</h4><p><code>QSettings</code> 会在你的电脑后台创建一个小账本。</p>
+<ul>
+<li>在 Windows 上，它通常存在注册表的 <code>HKEY_CURRENT_USER\Software\MyCompany\MyQtApp</code>。</li>
+<li>你不需要关心文件在哪，Qt 会帮你处理好跨平台的差异。</li>
+</ul>
+<h4 id="4-例子-让程序自动记住窗口大小"><a href="#4-例子-让程序自动记住窗口大小" class="headerlink" title="4. 例子-让程序自动记住窗口大小"></a>4. 例子-让程序自动记住窗口大小</h4><p>这个练习非常实用。很多专业软件（如 Photoshop、VS Code）都会记住你上次关闭时窗口的大小。<br>要实现这个功能，我们需要用到两个新函数：</p>
+<ol>
+<li><strong><code>resize(width, height)</code></strong>：改变窗口大小。</li>
+<li><strong><code>size()</code></strong>：获取当前窗口的大小。</li>
+</ol>
+<h5 id="第一步：在构造函数中“恢复”大小"><a href="#第一步：在构造函数中“恢复”大小" class="headerlink" title="第一步：在构造函数中“恢复”大小"></a><strong>第一步：在构造函数中“恢复”大小</strong></h5><p>在 <code>test.cpp</code> 的构造函数中，读取上次保存的值：</p>
+<figure class="highlight c++"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line">test::<span class="built_in">test</span>(QWidget *parent) : <span class="built_in">QWidget</span>(parent), <span class="built_in">ui</span>(<span class="keyword">new</span> Ui::test) &#123;</span><br><span class="line">    ui-&gt;<span class="built_in">setupUi</span>(<span class="keyword">this</span>);</span><br><span class="line"></span><br><span class="line">    <span class="function">QSettings <span class="title">settings</span><span class="params">(<span class="string">&quot;MyCompany&quot;</span>, <span class="string">&quot;MyQtApp&quot;</span>)</span></span>;</span><br><span class="line"></span><br><span class="line">    <span class="comment">// 读取宽度和高度，设置默认值为 400x300（防止第一次运行窗口太小）</span></span><br><span class="line">    <span class="type">int</span> w = settings.<span class="built_in">value</span>(<span class="string">&quot;windowWidth&quot;</span>, <span class="number">400</span>).<span class="built_in">toInt</span>();</span><br><span class="line">    <span class="type">int</span> h = settings.<span class="built_in">value</span>(<span class="string">&quot;windowHeight&quot;</span>, <span class="number">300</span>).<span class="built_in">toInt</span>();</span><br><span class="line"></span><br><span class="line">    <span class="comment">// 应用读取到的尺寸</span></span><br><span class="line">    <span class="keyword">this</span>-&gt;<span class="built_in">resize</span>(w, h);</span><br><span class="line">    </span><br><span class="line">    <span class="comment">// ... 你之前的读取 userName 的代码 ...</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<h5 id="第二步：在关闭窗口时“保存”大小"><a href="#第二步：在关闭窗口时“保存”大小" class="headerlink" title="第二步：在关闭窗口时“保存”大小"></a><strong>第二步：在关闭窗口时“保存”大小</strong></h5><p>这里有个新知识点：<strong>事件过滤器（Event Handler）</strong>。我们要告诉程序：“在你彻底关闭消失之前，先把现在的尺寸记下来。”<br>在 <code>test.h</code> 中声明 <code>closeEvent</code><em>(注意：这里你需要 <code>#include &lt;QCloseEvent&gt;</code>)</em>：</p>
+<figure class="highlight c++"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">protected</span>:</span><br><span class="line">    <span class="comment">// 这叫“重写”基类的函数，专门处理窗口关闭事件</span></span><br><span class="line">    <span class="function"><span class="type">void</span> <span class="title">closeEvent</span><span class="params">(QCloseEvent *event)</span> <span class="keyword">override</span></span>;</span><br></pre></td></tr></table></figure>
+<p>在 <code>test.cpp</code> 中实现它 <em>(注意：这里你也需要 <code>#include &lt;QCloseEvent&gt;</code>)</em>：</p>
+<figure class="highlight c++"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;QCloseEvent&gt;</span> <span class="comment">// 记得加头文件！</span></span></span><br><span class="line"></span><br><span class="line"><span class="function"><span class="type">void</span> <span class="title">test::closeEvent</span><span class="params">(QCloseEvent *event)</span> </span>&#123;</span><br><span class="line">    <span class="function">QSettings <span class="title">settings</span><span class="params">(<span class="string">&quot;MyCompany&quot;</span>, <span class="string">&quot;MyQtApp&quot;</span>)</span></span>;</span><br><span class="line"></span><br><span class="line">    <span class="comment">// 保存当前的宽度和高度</span></span><br><span class="line">    <span class="comment">// this-&gt;width() 和 this-&gt;height() 能获取当前的像素值</span></span><br><span class="line">    settings.<span class="built_in">setValue</span>(<span class="string">&quot;windowWidth&quot;</span>, <span class="keyword">this</span>-&gt;<span class="built_in">width</span>());</span><br><span class="line">    settings.<span class="built_in">setValue</span>(<span class="string">&quot;windowHeight&quot;</span>, <span class="keyword">this</span>-&gt;<span class="built_in">height</span>());</span><br><span class="line"></span><br><span class="line">    <span class="comment">// 必须调用基类的处理函数，确保窗口真的能关闭</span></span><br><span class="line">    QWidget::<span class="built_in">closeEvent</span>(event);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<h5 id="补充："><a href="#补充：" class="headerlink" title="补充："></a>补充：</h5><ol>
+<li>为什么不写在按钮点击里？<br> 虽然写在按钮点击里也能保存，但用户可能直接点窗口右上角的 <code>X</code> 退出。只有写在 <code>closeEvent</code> 里，才能确保<strong>无论用户怎么关闭程序，设置都能被存下来</strong>。</li>
+<li>你的进阶思考<br> 在这个练习中，你用到了 <code>.toInt()</code>。<ul>
+<li><code>settings.value(...)</code> 返回 <code>QVariant</code>。</li>
+<li><code>resize()</code> 需要两个 <code>int</code> 类型的参数。</li>
+<li>所以我们用 <code>.toInt()</code> 进行拆箱。</li>
+</ul>
+</li>
+</ol>
+<h4 id="5-例子-让程序记住窗口的位置-Position-Persistence"><a href="#5-例子-让程序记住窗口的位置-Position-Persistence" class="headerlink" title="5. 例子-让程序记住窗口的位置 (Position Persistence)"></a>5. 例子-让程序记住窗口的位置 (Position Persistence)</h4><p>窗口的位置由 <code>x</code> 和 <code>y</code> 坐标决定（屏幕左上角是 <code>0,0</code>）。我们要用到 <code>pos()</code> 来获取位置，用 <code>move()</code> 来还原位置。</p>
+<h5 id="第一步：修改-test-cpp-的构造函数（读取并还原位置）"><a href="#第一步：修改-test-cpp-的构造函数（读取并还原位置）" class="headerlink" title="第一步：修改 test.cpp 的构造函数（读取并还原位置）"></a>第一步：修改 <code>test.cpp</code> 的构造函数（读取并还原位置）</h5><figure class="highlight c++"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line">test::<span class="built_in">test</span>(QWidget *parent) : <span class="built_in">QWidget</span>(parent), <span class="built_in">ui</span>(<span class="keyword">new</span> Ui::test) &#123;</span><br><span class="line">    ui-&gt;<span class="built_in">setupUi</span>(<span class="keyword">this</span>);</span><br><span class="line"></span><br><span class="line">    <span class="function">QSettings <span class="title">settings</span><span class="params">(<span class="string">&quot;MyCompany&quot;</span>, <span class="string">&quot;MyQtApp&quot;</span>)</span></span>;</span><br><span class="line"></span><br><span class="line">    <span class="comment">// 1. 还原大小（之前的代码）</span></span><br><span class="line">    <span class="type">int</span> w = settings.<span class="built_in">value</span>(<span class="string">&quot;windowWidth&quot;</span>, <span class="number">400</span>).<span class="built_in">toInt</span>();</span><br><span class="line">    <span class="type">int</span> h = settings.<span class="built_in">value</span>(<span class="string">&quot;windowHeight&quot;</span>, <span class="number">300</span>).<span class="built_in">toInt</span>();</span><br><span class="line">    <span class="keyword">this</span>-&gt;<span class="built_in">resize</span>(w, h);</span><br><span class="line"></span><br><span class="line">    <span class="comment">// 2. 还原位置 (新的挑战代码)</span></span><br><span class="line">    <span class="comment">// 默认值设为 100, 100，防止第一次运行在屏幕外面</span></span><br><span class="line">    <span class="type">int</span> x = settings.<span class="built_in">value</span>(<span class="string">&quot;windowX&quot;</span>, <span class="number">100</span>).<span class="built_in">toInt</span>();</span><br><span class="line">    <span class="type">int</span> y = settings.<span class="built_in">value</span>(<span class="string">&quot;windowY&quot;</span>, <span class="number">100</span>).<span class="built_in">toInt</span>();</span><br><span class="line">    <span class="keyword">this</span>-&gt;<span class="built_in">move</span>(x, y); </span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<h5 id="第二步：修改-closeEvent（关闭前保存位置）"><a href="#第二步：修改-closeEvent（关闭前保存位置）" class="headerlink" title="第二步：修改 closeEvent（关闭前保存位置）"></a>第二步：修改 <code>closeEvent</code>（关闭前保存位置）</h5><figure class="highlight c++"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">void</span> <span class="title">test::closeEvent</span><span class="params">(QCloseEvent *event)</span> </span>&#123;</span><br><span class="line">    <span class="function">QSettings <span class="title">settings</span><span class="params">(<span class="string">&quot;MyCompany&quot;</span>, <span class="string">&quot;MyQtApp&quot;</span>)</span></span>;</span><br><span class="line"></span><br><span class="line">    <span class="comment">// 保存大小</span></span><br><span class="line">    settings.<span class="built_in">setValue</span>(<span class="string">&quot;windowWidth&quot;</span>, <span class="keyword">this</span>-&gt;<span class="built_in">width</span>());</span><br><span class="line">    settings.<span class="built_in">setValue</span>(<span class="string">&quot;windowHeight&quot;</span>, <span class="keyword">this</span>-&gt;<span class="built_in">height</span>());</span><br><span class="line"></span><br><span class="line">    <span class="comment">// 保存位置 (新的挑战代码)</span></span><br><span class="line">    <span class="comment">// this-&gt;pos().x() 获取窗口左上角的 X 坐标</span></span><br><span class="line">    settings.<span class="built_in">setValue</span>(<span class="string">&quot;windowX&quot;</span>, <span class="keyword">this</span>-&gt;<span class="built_in">pos</span>().<span class="built_in">x</span>());</span><br><span class="line">    settings.<span class="built_in">setValue</span>(<span class="string">&quot;windowY&quot;</span>, <span class="keyword">this</span>-&gt;<span class="built_in">pos</span>().<span class="built_in">y</span>());</span><br><span class="line"></span><br><span class="line">    QWidget::<span class="built_in">closeEvent</span>(event);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p><strong>测试一下：</strong> 运行程序，把窗口拖到屏幕右下角，关闭并重启，看它是不是乖乖回到了刚才消失的地方？</p>
+<p>欢迎来到本世界的尽头，如果感觉累了，那么就休息一下吧喵o(〃＾▽＾〃)o</p>
+</div></div>
+        </div>
+    </article>
+</main>
+
+    </div>
+    <div data-reading-progress aria-hidden="true"></div>
+    <footer class="rupture-footer">
+        <span>&copy; 2026 nobody-lab</span>
+        
+        <a target="_blank" rel="noopener" href="https://github.com/for-nobody">GitHub</a>
+    </footer>
+</div>
+
+</div>
+<template id="glass-template">
+    
+<nav class="glass-navigation" data-region-nav="quiet" data-optic="compound" data-optic-id="primary-navigation"
+    data-optic-material="tinted-frosted" data-optic-work="bevel groove laminate" data-navigation-etch aria-label="主导航">
+    <span class="optic-base" data-optic-view aria-hidden="true"></span>
+    
+        <a href="/" data-optic="lens" data-optic-id="nav-home" data-optic-material="clear"
+            data-optic-work="bevel" data-optic-motion=".68" data-optical-entry="origin">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">首页</span>
+        </a>
+    
+        <a href="/about/" data-optic="prism" data-optic-id="nav-about" data-optic-material="flint"
+            data-optic-work="facet bevel" data-optic-motion=".68" data-optical-entry="observatory">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">关于我</span>
+        </a>
+    
+        <a href="/archives/" data-optic="slab" data-optic-id="nav-archive" data-optic-material="tinted-frosted"
+            data-optic-work="bevel laminate" data-optic-motion=".68" data-optical-entry="archive" aria-current="location">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">文章</span>
+        </a>
+    
+        <a href="/projects/" data-optic="polyhedral" data-optic-id="nav-projects" data-optic-material="dichroic"
+            data-optic-work="facet coat" data-optic-motion=".68" data-optical-entry="exhibition">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">项目</span>
+        </a>
+    
+</nav>
+
+<div data-reading-progress aria-hidden="true"></div>
+
+    <div class="optic-reading-ring" data-optic="ring" data-optic-id="reading-ring" data-optic-progress
+        role="progressbar" aria-label="阅读进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <span data-optic-view aria-hidden="true"></span>
+    </div>
+
+
+    <div class="region-field" data-region-field="quiet" data-background aria-hidden="true">
+        <canvas></canvas>
+    </div>
+
+
+<main class="scene-shell reading-main" data-scene="quiet">
+    <article class="reading-article">
+        <header class="scene-heading reading-heading" data-scene-anchor="reading-slab">
+            <a class="glass-action back-link" href="/archives/" data-optic="prism" data-optical-entry="archive">
+                <span class="optic-stone" data-optic-view aria-hidden="true"></span><span class="optic-caption">文章归档</span>
+            </a>
+            <h1>5. 数据持久化</h1>
+            <p class="post-meta"><time datetime="2026-02-02">2026-02-02</time></p>
+
+    <ul class="post-taxonomies" aria-label="分类">
+        
+            <li><a href="/categories/%E6%95%99%E7%A8%8B/">教程</a></li>
+        
+    </ul>
+
+    <ul class="post-taxonomies" aria-label="标签">
+        
+            <li><a href="/tags/Qt/">Qt</a></li>
+        
+    </ul>
+
+
+        </header>
+        
+        <div class="reading-space">
+            
+                <details class="reading-contents" data-reading-outline>
+                    <summary data-optic="slab" data-optic-material="opal">
+                        <span class="optic-stone" data-optic-view aria-hidden="true"></span><span class="optic-caption">目录</span>
+                    </summary>
+                    <nav aria-label="文章目录"><ol class="reading-toc"><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#1-%E6%A0%B8%E5%BF%83%E9%80%BB%E8%BE%91"><span class="reading-toc-text">1. 核心逻辑</span></a></li><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#2-%E4%BB%A3%E7%A0%81%E5%AE%9E%E7%8E%B0"><span class="reading-toc-text">2. 代码实现</span></a></li><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#3-%E5%8E%9F%E7%90%86-%E5%AE%83%E6%98%AF%E6%80%8E%E4%B9%88%E5%B7%A5%E4%BD%9C%E7%9A%84%EF%BC%9F"><span class="reading-toc-text">3. 原理-它是怎么工作的？</span></a></li><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#4-%E4%BE%8B%E5%AD%90-%E8%AE%A9%E7%A8%8B%E5%BA%8F%E8%87%AA%E5%8A%A8%E8%AE%B0%E4%BD%8F%E7%AA%97%E5%8F%A3%E5%A4%A7%E5%B0%8F"><span class="reading-toc-text">4. 例子-让程序自动记住窗口大小</span></a></li><li class="reading-toc-item reading-toc-level-4"><a class="reading-toc-link" href="#5-%E4%BE%8B%E5%AD%90-%E8%AE%A9%E7%A8%8B%E5%BA%8F%E8%AE%B0%E4%BD%8F%E7%AA%97%E5%8F%A3%E7%9A%84%E4%BD%8D%E7%BD%AE-Position-Persistence"><span class="reading-toc-text">5. 例子-让程序记住窗口的位置 (Position Persistence)</span></a></li></ol></nav>
+                </details>
+            
+            <div class="post-content reading-slab" data-prose-slot></div>
+        </div>
+    </article>
+</main>
+
+
+<footer class="glass-footer">
+    <p class="footer-copy">&copy; 2026 nobody-lab</p>
+    
+        <a class="glass-action" target="_blank" rel="noopener" href="https://github.com/for-nobody" data-optic="sphere" data-optic-id="footer-github">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span><span class="optic-caption">GitHub</span>
+        </a>
+    
+</footer>
+
+</template>
+
+
+</body>
+</html>

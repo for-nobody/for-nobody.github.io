@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>projects | nobody-lab</title>
+<meta name="description" content="nobody-lab 的 C++、算法与解决方案项目展示。">
+<meta name="author" content="nobody-lab">
+<link rel="license" href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh">
+
+<link rel="canonical" href="https://lab.for-nobody.com/projects/">
+<meta property="og:url" content="https://lab.for-nobody.com/projects/">
+
+<meta property="og:title" content="projects | nobody-lab">
+<meta property="og:description" content="nobody-lab 的 C++、算法与解决方案项目展示。">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="zh_CN">
+
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="projects | nobody-lab">
+<meta name="twitter:description" content="nobody-lab 的 C++、算法与解决方案项目展示。">
+
+
+    <link rel="icon" href="/rupture/assets/favicon.ico" type="image/x-icon" sizes="16x16 32x32 48x48">
+    <link rel="icon" href="/rupture/assets/favicon-16.png" type="image/png" sizes="16x16">
+    <link rel="icon" href="/rupture/assets/favicon-32.png" type="image/png" sizes="32x32">
+    <link rel="icon" href="/rupture/assets/favicon.svg" type="image/svg+xml" sizes="any">
+    <link rel="stylesheet" href="/core/base.css">
+    <script data-glass="/glass/" data-rupture="/rupture/">
+(() => {
+    const documentRoot = document.documentElement;
+    const assets = { ...document.currentScript.dataset };
+    const key = 'nobody-lab-ui';
+    const legacyKey = 'nobody-lab-version';
+    const fallback = 'rupture';
+    const legacy = new Set(['v2', 'v3', 'acid']);
+    const valid = theme => theme === 'glass' || theme === fallback;
+    const domReady = new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
+
+    function readPreference(migrate = false) {
+        try {
+            const current = localStorage.getItem(key);
+            if (valid(current)) return current;
+            if (migrate && legacy.has(localStorage.getItem(legacyKey))) savePreference(fallback);
+            return fallback;
+        } catch {
+            return fallback;
+        }
+    }
+
+    function savePreference(theme) {
+        try {
+            localStorage.setItem(key, theme);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    const requested = readPreference(true);
+    
+    const currentTheme = () => document.getElementById('theme-root')?.dataset.activeTheme ?? requested;
+    window.nobodyLabTheme = Object.freeze({
+        get: currentTheme,
+        set(theme) {
+            if (!valid(theme) || !savePreference(theme)) return false;
+            if (theme !== currentTheme()) location.reload();
+            return true;
+        }
+    });
+
+    function refreshIfPreferenceChanged() {
+        if (requested !== readPreference()) location.reload();
+    }
+    window.addEventListener('pageshow', event => {
+        if (event.persisted) refreshIfPreferenceChanged();
+    });
+    window.addEventListener('storage', event => {
+        if ([key, legacyKey, null].includes(event.key)) refreshIfPreferenceChanged();
+    });
+
+    documentRoot.setAttribute('data-theme-pending', '');
+    function reveal() {
+        documentRoot.removeAttribute('data-theme-pending');
+        const root = document.getElementById('theme-root');
+        if (root) root.inert = false;
+    }
+    domReady.then(() => {
+        const root = document.getElementById('theme-root');
+        if (root && documentRoot.hasAttribute('data-theme-pending')) root.inert = true;
+    });
+    const failOpen = setTimeout(reveal, 3000);
+
+    async function load(theme, seconds) {
+        const directory = new URL(assets[theme], location.href);
+        const sheets = [document.createElement('link')];
+        const paths = ['theme.css'];
+        sheets[0].dataset.themeStyle = theme;
+        
+        const ready = sheets.map((sheet, index) => {
+            sheet.rel = 'stylesheet';
+            sheet.href = new URL(paths[index], directory);
+            const loaded = new Promise((resolve, reject) => {
+                sheet.onload = resolve;
+                sheet.onerror = reject;
+            });
+            document.head.append(sheet);
+            return loaded;
+        });
+        let timer;
+        try {
+            const [module] = await Promise.race([
+                Promise.all([import(new URL('theme.js', directory).href), ...ready, domReady]),
+                new Promise((_, reject) => { timer = setTimeout(reject, seconds * 1000); })
+            ]);
+            return { module, sheets };
+        } catch {
+            if (theme !== fallback) sheets.forEach(sheet => sheet.remove());
+            return null;
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    function mountGlass(root) {
+        const template = document.getElementById('glass-template');
+        if (!(template instanceof HTMLTemplateElement)) return false;
+        const shell = template.content.cloneNode(true);
+        const prose = root.querySelector('[data-prose]');
+        const slot = shell.querySelector('[data-prose-slot]');
+        if (!shell.querySelector('main') || !shell.querySelector('nav') || !shell.querySelector('footer') ||
+            Boolean(prose) !== Boolean(slot)) return false;
+        if (prose) slot.append(prose);
+        root.replaceChildren(shell);
+        root.dataset.activeTheme = 'glass';
+        const icons = document.head.querySelectorAll('link[rel="icon"]');
+        const icon = document.createElement('link');
+        icon.rel = 'icon';
+        icon.href = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f46e5'/><text x='50%25' y='55%25' text-anchor='middle' dy='.1em' font-size='18' fill='white' font-family='sans-serif' font-weight='bold'>n</text></svg>";
+        document.head.append(icon);
+        icons.forEach(link => link.remove());
+        return true;
+    }
+
+    async function start() {
+        let loaded = await load(requested, requested === fallback ? 2.5 : 1.7);
+        await domReady;
+        const root = document.getElementById('theme-root');
+        if (!root) return;
+        if (requested === 'glass' && !(loaded && mountGlass(root))) {
+            loaded?.sheets.forEach(sheet => sheet.remove());
+            loaded = await load(fallback, 1.1);
+        }
+        loaded?.module.initialize(root);
+        if (location.hash) {
+            const id = location.hash.slice(1);
+            const target = root.querySelector(':target') ||
+                [...root.querySelectorAll('[id]')].find(element => encodeURIComponent(element.id) === id || element.id === id);
+            target?.scrollIntoView({ behavior: 'instant' });
+        }
+    }
+
+    start().finally(() => {
+        clearTimeout(failOpen);
+        reveal();
+    });
+})();
+</script>
+
+    <noscript><link rel="stylesheet" href="/rupture/theme.css"></noscript>
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+<body class="page-projects">
+
+<div id="theme-root" data-active-theme="rupture">
+    <div class="rupture-shell" data-rupture-page="projects">
+    
+    <header class="rupture-header">
+        <a class="rupture-brand" href="/">nobody-lab</a>
+    </header>
+    <div class="rupture-chassis">
+        <nav class="rupture-navigation" aria-label="主导航">
+            
+                <a href="/">首页</a>
+            
+                <a href="/about/">关于我</a>
+            
+                <a href="/archives/">文章</a>
+            
+                <a href="/projects/" aria-current="page">项目</a>
+            
+        </nav>
+        <main class="rupture-projects">
+    <div class="rupture-project-art" data-background aria-hidden="true"></div>
+    <header class="rupture-page-heading rupture-project-heading" data-rupture-scene>
+        <div class="rupture-fragments" data-background aria-hidden="true"></div>
+
+        <span class="rupture-entry" aria-hidden="true">
+    <span class="rupture-entry-cut"></span>
+    <span class="rupture-recovery"></span>
+</span>
+
+        <h1>我的项目</h1>
+    </header>
+    <div data-project-controls role="group" aria-label="项目分类" hidden>
+        
+            <button type="button" data-project-toggle data-category="cpp" aria-controls="project-cpp" aria-pressed="false">C++</button>
+        
+            <button type="button" data-project-toggle data-category="algorithm" aria-controls="project-algorithm" aria-pressed="false">算法</button>
+        
+            <button type="button" data-project-toggle data-category="solution" aria-controls="project-solution" aria-pressed="false">解决方案</button>
+        
+    </div>
+    <section class="rupture-panel" data-project-panel data-project-default id="project-default" hidden>
+        <p>选择分类，查看对应项目。</p>
+    </section>
+    
+        <section class="rupture-project-section" data-project-panel id="project-cpp" aria-labelledby="project-title-cpp">
+            <h2 id="project-title-cpp">C++</h2>
+            <p>暂无项目</p>
+            
+        </section>
+    
+        <section class="rupture-project-section" data-project-panel id="project-algorithm" aria-labelledby="project-title-algorithm">
+            <h2 id="project-title-algorithm">算法</h2>
+            <p>暂无项目</p>
+            
+        </section>
+    
+        <section class="rupture-project-section" data-project-panel id="project-solution" aria-labelledby="project-title-solution">
+            <h2 id="project-title-solution">解决方案</h2>
+            
+            
+                
+                <article class="project-card rupture-panel" aria-labelledby="showcase-input-flow-title">
+                    <header>
+                        <h3 id="showcase-input-flow-title">InputFlow</h3>
+                        <p class="project-description">一款面向 Windows 的开源输入重映射工具，支持键盘、鼠标及实验性触控板输入扩展，为用户提供个性化的输入交互方式。</p>
+                    </header>
+                    
+                    
+                        <dl class="project-metadata">
+                            <div><dt>平台</dt><dd>Windows</dd></div><div><dt>许可证</dt><dd>MIT</dd></div><div><dt>版本</dt><dd>v1.0.0</dd></div><div><dt>技术栈</dt><dd>Rust、Win32 API、WinUI 3</dd></div>
+                        </dl>
+                    
+                    
+                        <div class="project-links">
+                            
+                            
+                                <a class="project-repository-link" href="https://github.com/for-nobody/input-flow" target="_blank" rel="noopener noreferrer" aria-describedby="showcase-input-flow-status">GitHub 仓库</a>
+                            
+                        </div>
+                    
+                    <p class="project-status" id="showcase-input-flow-status">详情页建设中</p>
+                </article>
+            
+        </section>
+    
+</main>
+
+    </div>
+    <div data-reading-progress aria-hidden="true"></div>
+    <footer class="rupture-footer">
+        <span>&copy; 2026 nobody-lab</span>
+        <button type="button" data-pause-ambient aria-pressed="false" hidden>暂停装饰动效</button>
+        <a target="_blank" rel="noopener" href="https://github.com/for-nobody">GitHub</a>
+    </footer>
+</div>
+
+</div>
+<template id="glass-template">
+    
+<nav class="glass-navigation" data-region-nav="exhibition" data-optic="compound" data-optic-id="primary-navigation"
+    data-optic-material="tinted-frosted" data-optic-work="bevel groove laminate" data-navigation-etch aria-label="主导航">
+    <span class="optic-base" data-optic-view aria-hidden="true"></span>
+    
+        <a href="/" data-optic="lens" data-optic-id="nav-home" data-optic-material="clear"
+            data-optic-work="bevel" data-optic-motion=".68" data-optical-entry="origin">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">首页</span>
+        </a>
+    
+        <a href="/about/" data-optic="prism" data-optic-id="nav-about" data-optic-material="flint"
+            data-optic-work="facet bevel" data-optic-motion=".68" data-optical-entry="observatory">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">关于我</span>
+        </a>
+    
+        <a href="/archives/" data-optic="slab" data-optic-id="nav-archive" data-optic-material="tinted-frosted"
+            data-optic-work="bevel laminate" data-optic-motion=".68" data-optical-entry="archive">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">文章</span>
+        </a>
+    
+        <a href="/projects/" data-optic="polyhedral" data-optic-id="nav-projects" data-optic-material="dichroic"
+            data-optic-work="facet coat" data-optic-motion=".68" data-optical-entry="exhibition" aria-current="page">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+            <span class="optic-caption engraved-label">项目</span>
+        </a>
+    
+</nav>
+
+<div data-reading-progress aria-hidden="true"></div>
+
+
+    <div class="region-field" data-region-field="exhibition" data-background aria-hidden="true">
+        <canvas></canvas>
+    </div>
+
+
+
+<main class="scene-shell projects-main" data-scene="exhibition">
+    <header class="scene-heading" data-scene-anchor="exhibition-prism">
+        <h1>我的项目</h1>
+        <p>从 C++ 底层到算法设计，从技术探索到解决方案</p>
+    </header>
+
+    <div class="project-controls" id="projectTagSidebar" data-project-controls role="group" aria-label="项目分类" hidden>
+        
+            <button type="button" class="glass-action" data-project-toggle data-category="cpp"
+                data-optic="polyhedral" data-optic-material="dichroic"
+                aria-controls="panel-cpp" aria-pressed="false" disabled>
+                <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+                <span class="optic-caption">C++</span>
+            </button>
+        
+            <button type="button" class="glass-action" data-project-toggle data-category="algorithm"
+                data-optic="prism" data-optic-material="flint"
+                aria-controls="panel-algorithm" aria-pressed="false" disabled>
+                <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+                <span class="optic-caption">算法</span>
+            </button>
+        
+            <button type="button" class="glass-action" data-project-toggle data-category="solution"
+                data-optic="lens" data-optic-material="tinted"
+                aria-controls="panel-solution" aria-pressed="false" disabled>
+                <span class="optic-stone" data-optic-view aria-hidden="true"></span>
+                <span class="optic-caption">解决方案</span>
+            </button>
+        
+    </div>
+
+    <div class="projects-content-area" id="projectsContentArea">
+        <div class="project-default-panel" id="panel-default" data-project-panel data-project-default hidden>
+            <div class="exhibition-receiver" data-optic="compound" data-optic-id="exhibition-receiver" data-optic-material="clear"
+                data-optic-work="bevel groove laminate" data-optic-receiver>
+                <span class="exhibition-surface" data-optic-view aria-hidden="true"></span>
+                <h3>选择一个分类标签</h3>
+                <p>选择分类，查看对应项目。</p>
+            </div>
+        </div>
+
+        
+            <section class="project-category-panel" data-project-panel id="panel-cpp" aria-labelledby="category-cpp">
+                <h2 id="category-cpp">C++</h2>
+                
+                    <p class="scene-empty" data-project-empty>暂无项目</p>
+                
+            </section>
+        
+            <section class="project-category-panel" data-project-panel id="panel-algorithm" aria-labelledby="category-algorithm">
+                <h2 id="category-algorithm">算法</h2>
+                
+                    <p class="scene-empty" data-project-empty>暂无项目</p>
+                
+            </section>
+        
+            <section class="project-category-panel" data-project-panel id="panel-solution" aria-labelledby="category-solution">
+                <h2 id="category-solution">解决方案</h2>
+                
+                    <div class="project-list">
+                        
+                            <article class="project-card" aria-labelledby="showcase-input-flow-title" data-scene-anchor="project-exhibit">
+                                <div class="project-exhibit" data-exhibit="solution" aria-hidden="true">
+                                    <canvas data-exhibit-rays></canvas>
+                                    
+                                        <div class="exhibit-element" data-optic="lens" data-optic-material="clear"
+                                            data-optic-id="showcase-input-flow-optic-0" data-optic-work="bevel facet laminate coat">
+                                            <span data-optic-view></span>
+                                        </div>
+                                    
+                                        <div class="exhibit-element" data-optic="prism" data-optic-material="flint"
+                                            data-optic-id="showcase-input-flow-optic-1" data-optic-work="bevel facet laminate coat">
+                                            <span data-optic-view></span>
+                                        </div>
+                                    
+                                        <div class="exhibit-element" data-optic="slab" data-optic-material="frosted"
+                                            data-optic-id="showcase-input-flow-optic-2" data-optic-work="bevel facet laminate coat">
+                                            <span data-optic-view></span>
+                                        </div>
+                                    
+                                </div>
+                                <div class="project-inscription">
+                                <h3 class="engraved-label" id="showcase-input-flow-title">InputFlow</h3>
+                                <p class="project-description">一款面向 Windows 的开源输入重映射工具，支持键盘、鼠标及实验性触控板输入扩展，为用户提供个性化的输入交互方式。</p>
+                                
+                                    <dl class="project-metadata">
+                                        
+                                            <div><dt>平台</dt><dd>Windows</dd></div>
+                                        
+                                            <div><dt>许可证</dt><dd>MIT</dd></div>
+                                        
+                                            <div><dt>版本</dt><dd>v1.0.0</dd></div>
+                                        
+                                            <div><dt>技术栈</dt><dd>Rust、Win32 API、WinUI 3</dd></div>
+                                        
+                                    </dl>
+                                
+                                
+                                    <div class="project-links">
+                                        
+                                        
+                                            <a class="glass-action project-repository-link" data-optic="sphere" href="https://github.com/for-nobody/input-flow" target="_blank" rel="noopener noreferrer" aria-describedby="showcase-input-flow-status"><span class="optic-stone" data-optic-view aria-hidden="true"></span><span class="optic-caption">GitHub 仓库</span></a>
+                                        
+                                    </div>
+                                    
+                                        <p class="project-status" id="showcase-input-flow-status">详情页建设中</p>
+                                    
+                                
+                                </div>
+                            </article>
+                        
+                    </div>
+                
+            </section>
+        
+    </div>
+</main>
+
+
+<footer class="glass-footer">
+    <p class="footer-copy">&copy; 2026 nobody-lab</p>
+    
+        <a class="glass-action" target="_blank" rel="noopener" href="https://github.com/for-nobody" data-optic="sphere" data-optic-id="footer-github">
+            <span class="optic-stone" data-optic-view aria-hidden="true"></span><span class="optic-caption">GitHub</span>
+        </a>
+    
+</footer>
+
+</template>
+
+
+</body>
+</html>
